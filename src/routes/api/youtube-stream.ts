@@ -21,7 +21,7 @@ export const Route = createFileRoute("/api/youtube-stream")({
             callHome: false,
             noCheckCertificates: true,
             noPlaylist: true,
-            extractorArgs: "youtube:player_client=android", // Bypasses Vercel bot blocking
+            extractorArgs: "youtube:player_client=ios,android", // Bypasses Vercel bot blocking and supports more tracks
           });
 
           if (!directUrl || typeof directUrl !== 'string') {

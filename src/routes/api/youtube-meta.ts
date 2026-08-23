@@ -20,7 +20,7 @@ export const Route = createFileRoute("/api/youtube-meta")({
             noCheckCertificates: true,
             noWarnings: true,
             flatPlaylist: true, // Enables fetching playlist entries without downloading them
-            extractorArgs: "youtube:player_client=android", // Bypasses Vercel bot blocking
+            extractorArgs: "youtube:player_client=ios,android", // Bypasses Vercel bot blocking and supports more tracks
           });
           
           const getBestThumb = (thumbArray: any[], fallback: string | null) => {

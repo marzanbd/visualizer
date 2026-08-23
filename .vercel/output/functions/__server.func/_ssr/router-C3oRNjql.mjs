@@ -9,8 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile, execSync } from "node:child_process";
 import { promisify } from "node:util";
-//#region node_modules/.nitro/vite/services/ssr/assets/router-DFrouLUq.js
-var router_DFrouLUq_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
+//#region node_modules/.nitro/vite/services/ssr/assets/router-C3oRNjql.js
+var router_C3oRNjql_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 function AppErrorComponent({ error }) {
@@ -423,7 +423,7 @@ var Route$2 = createFileRoute("/api/youtube-meta")({ server: { handlers: { GET: 
 			noCheckCertificates: true,
 			noWarnings: true,
 			flatPlaylist: true,
-			extractorArgs: "youtube:player_client=android"
+			extractorArgs: "youtube:player_client=ios,android"
 		});
 		const getBestThumb = (thumbArray, fallback) => {
 			if (thumbArray && thumbArray.length > 0) {
@@ -468,7 +468,7 @@ var Route$1 = createFileRoute("/api/youtube-stream")({ server: { handlers: { GET
 			callHome: false,
 			noCheckCertificates: true,
 			noPlaylist: true,
-			extractorArgs: "youtube:player_client=android"
+			extractorArgs: "youtube:player_client=ios,android"
 		});
 		if (!directUrl || typeof directUrl !== "string") throw new Error("Could not get direct URL");
 		const range = request.headers.get("Range");
@@ -547,4 +547,4 @@ function getRouter() {
 	});
 }
 //#endregion
-export { getRouter, router_DFrouLUq_exports as t };
+export { getRouter, router_C3oRNjql_exports as t };
