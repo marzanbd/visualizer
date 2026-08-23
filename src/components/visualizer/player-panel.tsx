@@ -127,7 +127,7 @@ export function PlayerPanel({
                 <img
                   src={thumbnail}
                   className="absolute inset-0 z-10 size-full object-cover transition-opacity duration-1000"
-                  style={{ imageRendering: "high-quality" }}
+                  style={{ imageRendering: "high-quality" as any }}
                   onError={(e) => {
                     const target = e.target as HTMLImageElement;
                     if (target.src.includes('maxresdefault')) {

@@ -4,12 +4,13 @@ import { _ as useRouter, f as createRouter, g as createRootRoute, h as createFil
 import { s as require_jsx_runtime } from "../_libs/@radix-ui/react-collection+[...].mjs";
 import { o as TriangleAlert } from "../_libs/lucide-react.mjs";
 import { a as union, i as string, n as number, r as object, t as literal } from "../_libs/zod.mjs";
-import { t as require_src } from "../_libs/youtube-dl-exec.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/router-C-yB6biL.js
-var router_C_yB6biL_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
+import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+//#region node_modules/.nitro/vite/services/ssr/assets/router-D-q22d0Y.js
+var router_D_q22d0Y_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
-var import_src = /* @__PURE__ */ __toESM(require_src());
 function AppErrorComponent({ error }) {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("main", {
 		className: "flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-50",
@@ -342,13 +343,42 @@ var Route$3 = createRootRoute({
 });
 var $$splitComponentImporter = () => import("./routes-yZrqBkzp.mjs");
 var Route$2 = createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter, "component") });
+var execFileAsync = promisify(execFile);
+function formatFlags(flags) {
+	const args = [];
+	for (const [key, value] of Object.entries(flags)) {
+		const flagName = key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+		if (typeof value === "boolean" && value) args.push(`--${flagName}`);
+		else if (typeof value === "string" || typeof value === "number") args.push(`--${flagName}`, String(value));
+	}
+	return args;
+}
+async function youtubedl(url, flags = {}) {
+	const binary = process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp";
+	const binaryPath = path.join(process.cwd(), "node_modules", "youtube-dl-exec", "bin", binary);
+	const args = [url, ...formatFlags(flags)];
+	try {
+		const { stdout } = await execFileAsync(binaryPath, args, { maxBuffer: 52428800 });
+		if (flags.dumpSingleJson) try {
+			return JSON.parse(stdout);
+		} catch (e) {
+			return stdout;
+		}
+		return stdout;
+	} catch (error) {
+		if (error.stdout && flags.dumpSingleJson) try {
+			return JSON.parse(error.stdout);
+		} catch (e) {}
+		throw error;
+	}
+}
 var Route$1 = createFileRoute("/api/yt")({ server: { handlers: { GET: async ({ request }) => {
 	const url = new URL(request.url);
 	const ytUrl = url.searchParams.get("url");
 	url.searchParams.get("start");
 	if (!ytUrl || ytUrl.trim() === "") return new Response("Invalid YouTube URL", { status: 400 });
 	try {
-		const directUrl = await (0, import_src.default)(ytUrl, {
+		const directUrl = await youtubedl(ytUrl, {
 			getUrl: true,
 			format: "bestaudio/best",
 			noWarnings: true,
@@ -385,7 +415,7 @@ var Route = createFileRoute("/api/yt-info")({ server: { handlers: { GET: async (
 	const ytUrl = new URL(request.url).searchParams.get("url");
 	if (!ytUrl) return new Response("Missing URL parameter", { status: 400 });
 	try {
-		const info = await (0, import_src.default)(ytUrl, {
+		const info = await youtubedl(ytUrl, {
 			dumpSingleJson: true,
 			noCheckCertificates: true,
 			noWarnings: true,
@@ -446,4 +476,4 @@ function getRouter() {
 	});
 }
 //#endregion
-export { getRouter, router_C_yB6biL_exports as t };
+export { getRouter, router_D_q22d0Y_exports as t };
