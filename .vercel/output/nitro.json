@@ -1,5 +1,5 @@
 {
-  "date": "2026-08-23T06:30:10.611Z",
+  "date": "2026-08-23T07:04:53.996Z",
   "preset": "vercel",
   "framework": {
     "name": "nitro",
@@ -20,7 +20,7 @@
       "cronHandlerRoute": "/_vercel/cron",
       "functions": {
         "**/*.func": {
-          "includeFiles": "node_modules/youtube-dl-exec/bin/**"
+          "includeFiles": "bin/yt-dlp*"
         },
         "runtime": "nodejs24.x"
       }

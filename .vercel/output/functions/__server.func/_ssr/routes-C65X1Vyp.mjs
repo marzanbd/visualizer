@@ -8,7 +8,7 @@ import { n as clsx, t as cva } from "../_libs/class-variance-authority+clsx.mjs"
 import { t as twMerge } from "../_libs/tailwind-merge.mjs";
 import { n as create, t as persist } from "../_libs/zustand.mjs";
 import { t as require_youtube } from "../_libs/react-player.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/routes-yZrqBkzp.js
+//#region node_modules/.nitro/vite/services/ssr/assets/routes-C65X1Vyp.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var import_youtube = /* @__PURE__ */ __toESM(require_youtube());
@@ -189,11 +189,6 @@ var AudioEngine = class {
 		this.mediaEl.src = `/api/yt?url=${encodeURIComponent(ytUrl)}`;
 		this.mediaSource?.connect(this.input);
 		this.source = "youtube";
-		try {
-			await this.mediaEl.play();
-		} catch {
-			throw new Error("Playback was blocked. Tap play to start the track.");
-		}
 	}
 	async startDemo() {
 		await this.ensureContext();
@@ -1854,7 +1849,7 @@ function AuraApp() {
 			setYtState("music", targetUrl);
 			setFileMeta(title, engine.audioElement?.duration || 0, thumbnail, artist);
 			setSource("youtube");
-			setPlaying(true);
+			setPlaying(false);
 			setPanel("none");
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Could not load the YouTube track. Please check the link and try again.");

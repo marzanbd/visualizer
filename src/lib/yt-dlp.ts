@@ -8,7 +8,7 @@ const execFileAsync = promisify(execFile);
 function getExecutableBinaryPath(): string {
   const isWin = process.platform === "win32";
   const binary = isWin ? "yt-dlp.exe" : "yt-dlp";
-  const sourcePath = path.join(process.cwd(), "node_modules", "youtube-dl-exec", "bin", binary);
+  const sourcePath = path.join(process.cwd(), "bin", binary);
   
   if (isWin) return sourcePath;
   

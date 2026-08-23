@@ -175,7 +175,7 @@ export default defineConfig(({ command, isPreview }) => ({
             vercel: {
               functions: {
                 "**/*.func": {
-                  includeFiles: "node_modules/youtube-dl-exec/bin/**"
+                  includeFiles: "bin/yt-dlp*"
                 }
               }
             }

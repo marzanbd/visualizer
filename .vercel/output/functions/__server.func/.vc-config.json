@@ -4,7 +4,7 @@
   "shouldAddHelpers": false,
   "supportsResponseStreaming": true,
   "**/*.func": {
-    "includeFiles": "node_modules/youtube-dl-exec/bin/**"
+    "includeFiles": "bin/yt-dlp*"
   },
   "runtime": "nodejs24.x"
 }

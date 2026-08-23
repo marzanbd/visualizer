@@ -4,11 +4,12 @@ import { _ as useRouter, f as createRouter, g as createRootRoute, h as createFil
 import { s as require_jsx_runtime } from "../_libs/@radix-ui/react-collection+[...].mjs";
 import { o as TriangleAlert } from "../_libs/lucide-react.mjs";
 import { a as union, i as string, n as number, r as object, t as literal } from "../_libs/zod.mjs";
+import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-//#region node_modules/.nitro/vite/services/ssr/assets/router-D-q22d0Y.js
-var router_D_q22d0Y_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
+//#region node_modules/.nitro/vite/services/ssr/assets/router-W-CTXnH3.js
+var router_W_CTXnH3_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 function AppErrorComponent({ error }) {
@@ -341,9 +342,24 @@ var Route$3 = createRootRoute({
 		] })]
 	})
 });
-var $$splitComponentImporter = () => import("./routes-yZrqBkzp.mjs");
+var $$splitComponentImporter = () => import("./routes-C65X1Vyp.mjs");
 var Route$2 = createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter, "component") });
 var execFileAsync = promisify(execFile);
+function getExecutableBinaryPath() {
+	const isWin = process.platform === "win32";
+	const binary = isWin ? "yt-dlp.exe" : "yt-dlp";
+	const sourcePath = path.join(process.cwd(), "bin", binary);
+	if (isWin) return sourcePath;
+	const tmpPath = path.join("/tmp", "yt-dlp");
+	if (!fs.existsSync(tmpPath)) try {
+		fs.copyFileSync(sourcePath, tmpPath);
+		fs.chmodSync(tmpPath, "755");
+	} catch (e) {
+		console.error("Failed to copy/chmod yt-dlp to /tmp:", e);
+		return sourcePath;
+	}
+	return tmpPath;
+}
 function formatFlags(flags) {
 	const args = [];
 	for (const [key, value] of Object.entries(flags)) {
@@ -354,8 +370,7 @@ function formatFlags(flags) {
 	return args;
 }
 async function youtubedl(url, flags = {}) {
-	const binary = process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp";
-	const binaryPath = path.join(process.cwd(), "node_modules", "youtube-dl-exec", "bin", binary);
+	const binaryPath = getExecutableBinaryPath();
 	const args = [url, ...formatFlags(flags)];
 	try {
 		const { stdout } = await execFileAsync(binaryPath, args, { maxBuffer: 52428800 });
@@ -476,4 +491,4 @@ function getRouter() {
 	});
 }
 //#endregion
-export { getRouter, router_D_q22d0Y_exports as t };
+export { getRouter, router_W_CTXnH3_exports as t };
