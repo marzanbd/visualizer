@@ -183,11 +183,6 @@ export class AudioEngine {
     this.mediaEl.src = `/api/yt?url=${encodeURIComponent(ytUrl)}`;
     this.mediaSource?.connect(this.input);
     this.source = "youtube";
-    try {
-      await this.mediaEl.play();
-    } catch {
-      throw new Error("Playback was blocked. Tap play to start the track.");
-    }
   }
 
   async startDemo() {

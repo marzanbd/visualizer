@@ -223,7 +223,7 @@ export function AuraApp() {
         
         setFileMeta(title, engine.audioElement?.duration || 0, thumbnail, artist);
         setSource("youtube");
-        setPlaying(true);
+        setPlaying(false);
         setPanel("none");
       } catch (err) {
         setError(
