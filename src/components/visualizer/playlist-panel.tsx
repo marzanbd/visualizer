@@ -1,0 +1,187 @@
+import { useState, useEffect } from "react";
+import { AudioLines, ListMusic, Music2, ChevronDown, ChevronUp } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useAuraStore } from "@/lib/visualizer/store";
+
+export function PlaylistPanel({
+  onPlayQueueItem,
+  onNext,
+  onPrev,
+}: {
+  onPlayQueueItem: (idx: number) => void;
+  onNext: () => void;
+  onPrev: () => void;
+}) {
+  const queue = useAuraStore((s) => s.queue);
+  const queueIndex = useAuraStore((s) => s.queueIndex);
+  const playing = useAuraStore((s) => s.playing);
+  const [collapsed, setCollapsed] = useState(true);
+  const [hintDismissed, setHintDismissed] = useState(true);
+
+  useEffect(() => {
+    const seen = localStorage.getItem('playlist-hint-seen');
+    setHintDismissed(!!seen);
+  }, []);
+
+  const togglePlaylist = (e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (!hintDismissed) {
+      setHintDismissed(true);
+      localStorage.setItem('playlist-hint-seen', 'true');
+    }
+    setCollapsed(!collapsed);
+  };
+
+  const currentTrack = queue[queueIndex];
+
+  return (
+    <div 
+      className={cn(
+        "absolute inset-x-0 bottom-0 z-50 flex h-full w-full flex-col bg-bg/80 backdrop-blur-2xl border-t border-white/10 shadow-[0_-10px_40px_rgba(0,0,0,0.5)] transition-transform duration-[600ms] ease-[cubic-bezier(0.23,1,0.32,1)]",
+        collapsed ? "translate-y-[calc(100%-4.5rem)]" : "translate-y-0"
+      )}
+    >
+      {/* Visual Indicator to click when collapsed (One-time) */}
+      {!hintDismissed && collapsed && (
+        <div className="absolute -top-[5.5rem] right-4 flex flex-col items-end animate-bounce pointer-events-none z-50">
+          <div className="relative rounded-2xl border border-accent/20 bg-black/80 px-5 py-3 text-sm font-medium text-white/90 shadow-[0_10px_40px_rgba(0,0,0,0.8)] backdrop-blur-2xl max-w-[240px] text-right leading-snug">
+            {/* Subtle inner glow */}
+            <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-accent/10 to-transparent opacity-50" />
+            <span className="relative z-10">
+              <strong className="text-accent">Up Next:</strong> Click here to explore your playlist and change tracks.
+            </span>
+          </div>
+          <div className="mr-5 -mt-1">
+             <ChevronDown className="size-6 text-accent/80 drop-shadow-[0_0_8px_rgba(var(--accent),0.5)]" />
+          </div>
+        </div>
+      )}
+
+      {/* Header (Always Visible) */}
+      <div className="relative z-20 flex h-[4.5rem] shrink-0 items-center justify-between px-6 cursor-pointer hover:bg-white/[0.02] transition-colors" onClick={togglePlaylist}>
+        <div className="flex items-center gap-4 flex-1 min-w-0">
+          <div className="flex size-10 items-center justify-center rounded-lg bg-accent/10 shrink-0">
+            <ListMusic className="size-5 text-accent" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-xs font-medium tracking-widest text-accent uppercase opacity-80">Up Next</h3>
+            <p className="truncate text-sm font-semibold text-fg">
+              {currentTrack ? currentTrack.title : "No Track"}
+            </p>
+          </div>
+        </div>
+
+        {/* Header Controls */}
+        <div className="flex items-center gap-4 shrink-0">
+          <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 mr-2">
+            <span className="text-xs font-mono font-medium text-accent">{queueIndex + 1}</span>
+            <span className="text-[10px] text-muted/50">/</span>
+            <span className="text-[10px] font-mono text-muted">{queue.length}</span>
+          </div>
+          
+          <button
+            onClick={togglePlaylist}
+            className={cn(
+              "flex size-10 items-center justify-center rounded-full transition-all hover:scale-105 active:scale-95",
+              (collapsed && !hintDismissed) ? "bg-accent text-bg shadow-[0_0_20px_rgba(var(--accent),0.5)] animate-pulse" : "bg-white/5 text-muted hover:bg-white/10 hover:text-fg"
+            )}
+          >
+            {collapsed ? <ChevronUp className="size-5" /> : <ChevronDown className="size-5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Track List (Drawer Content) */}
+      <div className="relative z-10 flex-1 overflow-y-auto py-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        {queue.map((item, idx) => {
+          const isActive = idx === queueIndex;
+          const isPast = idx < queueIndex;
+
+          return (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => onPlayQueueItem(idx)}
+              className={cn(
+                "group flex w-full items-center gap-3 px-4 py-2.5 text-left transition-all duration-200",
+                isActive
+                  ? "bg-white/[0.06]"
+                  : isPast
+                  ? "opacity-40 hover:opacity-70"
+                  : "hover:bg-white/[0.04]"
+              )}
+            >
+              {/* Track Number / Playing Indicator */}
+              <div className="flex w-5 shrink-0 items-center justify-center">
+                {isActive ? (
+                  <div className="flex items-end justify-center gap-[3px] h-4">
+                    {playing ? (
+                      <>
+                        <span className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.7s_ease-in-out_infinite]" style={{ height: "14px" }} />
+                        <span className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.5s_ease-in-out_infinite_0.1s]" style={{ height: "16px" }} />
+                        <span className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.8s_ease-in-out_infinite_0.2s]" style={{ height: "12px" }} />
+                        <span className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.6s_ease-in-out_infinite_0.3s]" style={{ height: "15px" }} />
+                      </>
+                    ) : (
+                      <Music2 className="size-3.5 text-accent" />
+                    )}
+                  </div>
+                ) : (
+                  <span className="text-[11px] font-mono text-muted/40 group-hover:hidden">
+                    {idx + 1}
+                  </span>
+                )}
+              </div>
+
+              {/* Thumbnail */}
+              <div className="relative size-10 shrink-0 overflow-hidden rounded-lg bg-white/5">
+                {item.thumbnail ? (
+                  <img
+                    src={item.thumbnail}
+                    alt={item.title}
+                    className={cn(
+                      "size-full object-cover transition-all duration-300",
+                      isActive ? "brightness-110 saturate-110" : "brightness-75 group-hover:brightness-100"
+                    )}
+                  />
+                ) : (
+                  <div className="flex size-full items-center justify-center">
+                    <AudioLines className="size-4 text-muted/40" />
+                  </div>
+                )}
+                {/* Active border glow */}
+                {isActive && (
+                  <div className="absolute inset-0 rounded-lg ring-1 ring-accent/60" />
+                )}
+              </div>
+
+              {/* Text */}
+              <div className="flex-1 min-w-0">
+                <p
+                  className={cn(
+                    "truncate text-[13px] font-medium leading-snug transition-colors",
+                    isActive ? "text-accent" : "text-fg/80 group-hover:text-fg"
+                  )}
+                >
+                  {item.title}
+                </p>
+                <p className="truncate text-[11px] text-muted/50 mt-0.5 leading-none">
+                  {item.artist}
+                </p>
+              </div>
+
+              {/* Active pill */}
+              {isActive && (
+                <div className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5">
+                  <span className="text-[9px] font-bold uppercase tracking-widest text-accent">
+                    {playing ? "Playing" : "Paused"}
+                  </span>
+                </div>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

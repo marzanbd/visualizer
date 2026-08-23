@@ -1,0 +1,38 @@
+{
+  "url": "http://127.0.0.1:8081/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "AURA",
+      "hasCanvas": true,
+      "bodyTextLen": 163,
+      "bodyTextHash": "794611347592f4165b5d6e87fe27a35e9cb810ed8864beab9543341914f24d33",
+      "bodyTextPrefix": "VISUALIZER AURA Sound, made visible. Listen through the micropho",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "AURA",
+      "hasCanvas": true,
+      "bodyTextLen": 163,
+      "bodyTextHash": "794611347592f4165b5d6e87fe27a35e9cb810ed8864beab9543341914f24d33",
+      "bodyTextPrefix": "VISUALIZER AURA Sound, made visible. Listen through the micropho",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-built.json",
+  "divergesFromBaseline": false,
+  "baselineReasons": []
+}

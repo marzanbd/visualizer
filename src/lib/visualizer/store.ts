@@ -1,0 +1,115 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import type { ThemeId, VizMode, VizSource } from "./types";
+
+export type PlaylistItem = {
+  id: string;
+  url: string;
+  title: string;
+  thumbnail: string | null;
+  artist: string;
+  duration: number;
+};
+
+export type AuraState = {
+  source: VizSource;
+  playing: boolean;
+  mode: VizMode;
+  themeId: ThemeId;
+  sensitivity: number;
+  volume: number;
+  fileName: string;
+  duration: number;
+  currentTime: number;
+  thumbnail: string | null;
+  artist: string | null;
+  error: string | null;
+  busy: boolean;
+  uiPinned: boolean;
+  fullscreen: boolean;
+  panel: "none" | "more";
+  queue: PlaylistItem[];
+  queueIndex: number;
+  ytMode: "music" | "video" | null;
+  ytUrl: string | null;
+  setQueue: (queue: PlaylistItem[]) => void;
+  setQueueIndex: (index: number) => void;
+  enqueue: (item: PlaylistItem) => void;
+  setSource: (source: VizSource) => void;
+  setYtState: (mode: "music" | "video" | null, url: string | null) => void;
+  setPlaying: (playing: boolean) => void;
+  setMode: (mode: VizMode) => void;
+  setThemeId: (themeId: ThemeId) => void;
+  setSensitivity: (sensitivity: number) => void;
+  setVolume: (volume: number) => void;
+  setFileMeta: (name: string, duration: number, thumbnail?: string | null, artist?: string | null) => void;
+  setCurrentTime: (time: number) => void;
+  setError: (error: string | null) => void;
+  setBusy: (busy: boolean) => void;
+  setUiPinned: (uiPinned: boolean) => void;
+  setFullscreen: (fullscreen: boolean) => void;
+  setPanel: (panel: "none" | "more") => void;
+  resetPlayback: () => void;
+};
+
+export const useAuraStore = create<AuraState>()(
+  persist(
+    (set) => ({
+      source: "idle",
+      playing: false,
+      mode: "spectrum",
+      themeId: "tide",
+      sensitivity: 1.15,
+      volume: 0.72,
+      fileName: "",
+      duration: 0,
+      currentTime: 0,
+      thumbnail: null,
+      artist: null,
+      error: null,
+      busy: false,
+      uiPinned: false,
+      fullscreen: false,
+      panel: "none",
+      queue: [],
+      queueIndex: 0,
+      ytMode: null,
+      ytUrl: null,
+      setQueue: (queue) => set({ queue }),
+      setQueueIndex: (queueIndex) => set({ queueIndex }),
+      enqueue: (item) => set((s) => ({ queue: [...s.queue, item] })),
+      setSource: (source) => set({ source, error: null }),
+      setYtState: (ytMode, ytUrl) => set({ ytMode, ytUrl }),
+      setPlaying: (playing) => set({ playing }),
+      setMode: (mode) => set({ mode }),
+      setThemeId: (themeId) => set({ themeId }),
+      setSensitivity: (sensitivity) => set({ sensitivity }),
+      setVolume: (volume) => set({ volume }),
+      setFileMeta: (name, duration, thumbnail = null, artist = null) => set({ fileName: name, duration, thumbnail, artist }),
+      setCurrentTime: (time) => set({ currentTime: time }),
+      setError: (error) => set({ error }),
+      setBusy: (busy) => set({ busy }),
+      setUiPinned: (uiPinned) => set({ uiPinned }),
+      setFullscreen: (fullscreen) => set({ fullscreen }),
+      setPanel: (panel) => set({ panel }),
+      resetPlayback: () =>
+        set({
+          playing: false,
+          fileName: "",
+          duration: 0,
+          currentTime: 0,
+        }),
+    }),
+    {
+      name: "aura-viz",
+      version: 2,
+      partialize: (s) => ({
+        mode: s.mode,
+        themeId: s.themeId,
+        sensitivity: s.sensitivity,
+        volume: s.volume,
+        queue: s.queue,
+      }),
+    },
+  ),
+);
