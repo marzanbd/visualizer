@@ -131,6 +131,7 @@ export function AuraApp() {
         const title = stripExt(file.name);
         setFileMeta(title, engine.audioElement?.duration || 0);
         setSource("file");
+        void engine.play();
         setPlaying(true);
         setPanel("none");
         
@@ -223,7 +224,8 @@ export function AuraApp() {
         
         setFileMeta(title, engine.audioElement?.duration || 0, thumbnail, artist);
         setSource("youtube");
-        setPlaying(false);
+        void engine.play();
+        setPlaying(true);
         setPanel("none");
       } catch (err) {
         setError(
