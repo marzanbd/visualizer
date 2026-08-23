@@ -1,8 +1,30 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
+import fs from "node:fs";
 
 const execFileAsync = promisify(execFile);
+
+function getExecutableBinaryPath(): string {
+  const isWin = process.platform === "win32";
+  const binary = isWin ? "yt-dlp.exe" : "yt-dlp";
+  const sourcePath = path.join(process.cwd(), "node_modules", "youtube-dl-exec", "bin", binary);
+  
+  if (isWin) return sourcePath;
+  
+  // On Linux (Vercel), file system is read-only except /tmp, and binaries might lose execute permissions
+  const tmpPath = path.join("/tmp", "yt-dlp");
+  if (!fs.existsSync(tmpPath)) {
+    try {
+      fs.copyFileSync(sourcePath, tmpPath);
+      fs.chmodSync(tmpPath, "755");
+    } catch (e) {
+      console.error("Failed to copy/chmod yt-dlp to /tmp:", e);
+      return sourcePath;
+    }
+  }
+  return tmpPath;
+}
 
 function formatFlags(flags: Record<string, any>): string[] {
   const args: string[] = [];
@@ -19,11 +41,7 @@ function formatFlags(flags: Record<string, any>): string[] {
 }
 
 export async function youtubedl(url: string, flags: Record<string, any> = {}): Promise<any> {
-  const isWin = process.platform === "win32";
-  const binary = isWin ? "yt-dlp.exe" : "yt-dlp";
-  
-  // In Vercel, process.cwd() is /var/task. The binary is copied there by Nitro includeFiles.
-  const binaryPath = path.join(process.cwd(), "node_modules", "youtube-dl-exec", "bin", binary);
+  const binaryPath = getExecutableBinaryPath();
   
   const args = [url, ...formatFlags(flags)];
   
