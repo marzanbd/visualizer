@@ -4,15 +4,17 @@ import { _ as useRouter, f as createRouter, g as createRootRoute, h as createFil
 import { s as require_jsx_runtime } from "../_libs/@radix-ui/react-collection+[...].mjs";
 import { o as TriangleAlert } from "../_libs/lucide-react.mjs";
 import { a as union, i as string, n as number, r as object, t as literal } from "../_libs/zod.mjs";
-import { t as require_lib } from "../_libs/@distube/ytdl-core+[...].mjs";
+import { createRequire } from "node:module";
+import nodeHTTPS from "node:https";
 import fs from "node:fs";
 import path from "node:path";
-import { execSync } from "node:child_process";
-//#region node_modules/.nitro/vite/services/ssr/assets/router-BFLWj9aI.js
-var router_BFLWj9aI_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
+import { execFile, execSync } from "node:child_process";
+import { promisify } from "node:util";
+//#region node_modules/.nitro/vite/services/ssr/assets/router-V_bERvsB.js
+var router_V_bERvsB_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
-var import_lib = /* @__PURE__ */ __toESM(require_lib());
+var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
 function AppErrorComponent({ error }) {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("main", {
 		className: "flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-50",
@@ -345,21 +347,128 @@ var Route$4 = createRootRoute({
 });
 var $$splitComponentImporter = () => import("./routes-2hMe17Ml.mjs");
 var Route$3 = createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter, "component") });
+var execFileAsync = promisify(execFile);
+var YT_DLP_PATH = process.platform === "win32" ? path.join(process.cwd(), "bin", "yt-dlp.exe") : "/tmp/yt-dlp";
+var YT_DLP_URL = `https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp${process.platform === "win32" ? ".exe" : ""}`;
+function downloadFile(url, dest) {
+	return new Promise((resolve, reject) => {
+		const follow = (u) => {
+			nodeHTTPS.get(u, (res) => {
+				if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location) return follow(res.headers.location);
+				if (res.statusCode !== 200) {
+					reject(/* @__PURE__ */ new Error(`HTTP ${res.statusCode}`));
+					return;
+				}
+				const file = fs.createWriteStream(dest);
+				res.pipe(file);
+				file.on("finish", () => {
+					file.close();
+					resolve();
+				});
+				file.on("error", reject);
+			}).on("error", reject);
+		};
+		follow(url);
+	});
+}
+async function ensureYtDlp() {
+	if (fs.existsSync(YT_DLP_PATH)) {
+		if (fs.statSync(YT_DLP_PATH).size > 1024) {
+			if (process.platform !== "win32") try {
+				fs.chmodSync(YT_DLP_PATH, "755");
+			} catch {}
+			return YT_DLP_PATH;
+		} else fs.unlinkSync(YT_DLP_PATH);
+	}
+	const dir = path.dirname(YT_DLP_PATH);
+	if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+	console.log(`[yt-dlp] Downloading binary to ${YT_DLP_PATH}...`);
+	await downloadFile(YT_DLP_URL, YT_DLP_PATH);
+	if (process.platform !== "win32") fs.chmodSync(YT_DLP_PATH, "755");
+	console.log("[yt-dlp] Downloaded successfully.");
+	return YT_DLP_PATH;
+}
+function formatFlags(flags) {
+	const args = [];
+	for (const [key, value] of Object.entries(flags)) {
+		const flagName = key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+		if (typeof value === "boolean" && value) args.push(`--${flagName}`);
+		else if (typeof value === "string" || typeof value === "number") args.push(`--${flagName}`, String(value));
+	}
+	return args;
+}
+async function youtubedl(url, flags = {}) {
+	const binaryPath = await ensureYtDlp();
+	const args = [url, ...formatFlags(flags)];
+	try {
+		const { stdout } = await execFileAsync(binaryPath, args, {
+			maxBuffer: 52428800,
+			timeout: 6e4
+		});
+		if (flags.getUrl) return stdout.trim();
+		if (flags.dumpSingleJson) return JSON.parse(stdout);
+		return stdout;
+	} catch (error) {
+		throw new Error(`yt-dlp failed: ${error?.stderr || error?.message || String(error)}`);
+	}
+}
 var Route$2 = createFileRoute("/api/youtube-meta")({ server: { handlers: { GET: async ({ request }) => {
 	const ytUrl = new URL(request.url).searchParams.get("url");
 	if (!ytUrl) return new Response("Missing URL parameter", { status: 400 });
+	if (ytUrl === "debug") {
+		const fs = __require("node:fs");
+		const path = __require("node:path");
+		const { execSync } = __require("node:child_process");
+		const cwd = process.cwd();
+		const rootFiles = fs.readdirSync(cwd);
+		let binFiles = [];
+		const binDir = path.join(cwd, "bin");
+		if (fs.existsSync(binDir)) binFiles = fs.readdirSync(binDir);
+		let execResult = "not tried";
+		try {
+			const ytPath = path.join(binDir, "yt-dlp");
+			if (fs.existsSync(ytPath)) fs.chmodSync(ytPath, "755");
+			execResult = execSync(`${ytPath} --version`).toString();
+		} catch (e) {
+			execResult = e.message;
+		}
+		return new Response(JSON.stringify({
+			cwd,
+			rootFiles,
+			binFiles,
+			execResult
+		}, null, 2));
+	}
 	try {
-		const info = await import_lib.default.getInfo(ytUrl);
-		const getBestThumb = (thumbnails) => {
-			if (!thumbnails || thumbnails.length === 0) return null;
-			return thumbnails.sort((a, b) => b.width - a.width)[0].url;
+		const info = await youtubedl(ytUrl, {
+			dumpSingleJson: true,
+			noCheckCertificates: true,
+			noWarnings: true,
+			flatPlaylist: true
+		});
+		const getBestThumb = (thumbArray, fallback) => {
+			if (thumbArray && thumbArray.length > 0) {
+				const maxRes = thumbArray.find((t) => t.url && t.url.includes("maxresdefault"));
+				if (maxRes) return maxRes.url;
+				return thumbArray[thumbArray.length - 1].url || fallback;
+			}
+			return fallback;
 		};
+		const isPlaylist = !!info.entries;
+		const entries = isPlaylist ? info.entries.map((entry) => ({
+			id: entry.id,
+			title: entry.title,
+			url: entry.url || `https://www.youtube.com/watch?v=${entry.id}`,
+			thumbnail: entry.id ? `https://i.ytimg.com/vi/${entry.id}/maxresdefault.jpg` : getBestThumb(entry.thumbnails, entry.thumbnail || null),
+			artist: entry.uploader || entry.channel || "YouTube Audio",
+			duration: entry.duration || 0
+		})) : null;
 		const result = {
-			isPlaylist: false,
-			entries: null,
-			title: info.videoDetails.title,
-			thumbnail: getBestThumb(info.videoDetails.thumbnails),
-			artist: info.videoDetails.author.name
+			isPlaylist,
+			entries,
+			title: info.title,
+			thumbnail: getBestThumb(info.thumbnails, info.thumbnail) || isPlaylist && entries?.[0]?.thumbnail || null,
+			artist: info.artist || info.creator || info.uploader || isPlaylist && entries?.[0]?.artist
 		};
 		return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
 	} catch (error) {
@@ -368,19 +477,24 @@ var Route$2 = createFileRoute("/api/youtube-meta")({ server: { handlers: { GET: 
 	}
 } } } });
 var Route$1 = createFileRoute("/api/youtube-stream")({ server: { handlers: { GET: async ({ request }) => {
-	const ytUrl = new URL(request.url).searchParams.get("url");
+	const url = new URL(request.url);
+	const ytUrl = url.searchParams.get("url");
+	url.searchParams.get("start");
 	if (!ytUrl || ytUrl.trim() === "") return new Response("Invalid YouTube URL", { status: 400 });
 	try {
-		const info = await import_lib.default.getInfo(ytUrl);
-		const format = import_lib.default.chooseFormat(info.formats, {
-			filter: "audioonly",
-			quality: "highestaudio"
+		const directUrl = await youtubedl(ytUrl, {
+			getUrl: true,
+			format: "bestaudio/best",
+			noWarnings: true,
+			callHome: false,
+			noCheckCertificates: true,
+			noPlaylist: true
 		});
-		if (!format || !format.url) throw new Error("Could not get direct URL");
+		if (!directUrl || typeof directUrl !== "string") throw new Error("Could not get direct URL");
 		const range = request.headers.get("Range");
 		const headers = {};
 		if (range) headers["Range"] = range;
-		const res = await fetch(format.url, { headers });
+		const res = await fetch(directUrl.trim(), { headers });
 		const responseHeaders = new Headers();
 		responseHeaders.set("Access-Control-Allow-Origin", "*");
 		[
@@ -397,7 +511,7 @@ var Route$1 = createFileRoute("/api/youtube-stream")({ server: { handlers: { GET
 			headers: responseHeaders
 		});
 	} catch (error) {
-		console.error("Youtube stream error:", error);
+		console.error("Youtube-dl error:", error);
 		return new Response(String(error?.message || error), { status: 500 });
 	}
 } } } });
@@ -453,4 +567,4 @@ function getRouter() {
 	});
 }
 //#endregion
-export { getRouter, router_BFLWj9aI_exports as t };
+export { getRouter, router_V_bERvsB_exports as t };
