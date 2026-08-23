@@ -43,13 +43,13 @@ async function ensureYtDlp(): Promise<string> {
   // Check if binary already exists at target path
   if (fs.existsSync(YT_DLP_PATH)) {
     const stats = fs.statSync(YT_DLP_PATH);
-    if (stats.size > 1024) { // Only use if it's a valid binary, not a 0-byte corrupt file
+    if (stats.size > 10000000) { // yt-dlp_linux is ~30MB, only accept if it's a fully downloaded binary
       if (process.platform !== "win32") {
         try { fs.chmodSync(YT_DLP_PATH, "755"); } catch {}
       }
       return YT_DLP_PATH;
     } else {
-      fs.unlinkSync(YT_DLP_PATH); // Remove corrupt file
+      try { fs.unlinkSync(YT_DLP_PATH); } catch {} // Remove corrupt/partial file
     }
   }
 
@@ -57,14 +57,17 @@ async function ensureYtDlp(): Promise<string> {
   const dir = path.dirname(YT_DLP_PATH);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
-  // Download yt-dlp
-  console.log(`[yt-dlp] Downloading binary to ${YT_DLP_PATH}...`);
-  await downloadFile(YT_DLP_URL, YT_DLP_PATH);
+  // Download yt-dlp to a temporary file first
+  const tmpPath = `${YT_DLP_PATH}.tmp.${Date.now()}`;
+  console.log(`[yt-dlp] Downloading binary to ${tmpPath}...`);
+  await downloadFile(YT_DLP_URL, tmpPath);
   
   if (process.platform !== "win32") {
-    fs.chmodSync(YT_DLP_PATH, "755");
+    fs.chmodSync(tmpPath, "755");
   }
   
+  // Atomically rename to the final path
+  fs.renameSync(tmpPath, YT_DLP_PATH);
   console.log("[yt-dlp] Downloaded successfully.");
   return YT_DLP_PATH;
 }

@@ -20,6 +20,7 @@ export const Route = createFileRoute("/api/youtube-meta")({
             noCheckCertificates: true,
             noWarnings: true,
             flatPlaylist: true, // Enables fetching playlist entries without downloading them
+            extractorArgs: "youtube:player_client=android", // Bypasses Vercel bot blocking
           });
           
           const getBestThumb = (thumbArray: any[], fallback: string | null) => {
@@ -36,7 +37,7 @@ export const Route = createFileRoute("/api/youtube-meta")({
              id: entry.id,
              title: entry.title,
              url: entry.url || `https://www.youtube.com/watch?v=${entry.id}`,
-             thumbnail: entry.id ? `https://i.ytimg.com/vi/${entry.id}/maxresdefault.jpg` : getBestThumb(entry.thumbnails, entry.thumbnail || null),
+             thumbnail: entry.id ? `https://i.ytimg.com/vi/${entry.id}/hqdefault.jpg` : getBestThumb(entry.thumbnails, entry.thumbnail || null),
              artist: entry.uploader || entry.channel || "YouTube Audio",
              duration: entry.duration || 0,
           })) : null;

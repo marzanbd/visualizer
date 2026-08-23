@@ -9,8 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile, execSync } from "node:child_process";
 import { promisify } from "node:util";
-//#region node_modules/.nitro/vite/services/ssr/assets/router-B2TtR64b.js
-var router_B2TtR64b_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
+//#region node_modules/.nitro/vite/services/ssr/assets/router-DFrouLUq.js
+var router_DFrouLUq_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 function AppErrorComponent({ error }) {
@@ -371,18 +371,22 @@ function downloadFile(url, dest) {
 }
 async function ensureYtDlp() {
 	if (fs.existsSync(YT_DLP_PATH)) {
-		if (fs.statSync(YT_DLP_PATH).size > 1024) {
+		if (fs.statSync(YT_DLP_PATH).size > 1e7) {
 			if (process.platform !== "win32") try {
 				fs.chmodSync(YT_DLP_PATH, "755");
 			} catch {}
 			return YT_DLP_PATH;
-		} else fs.unlinkSync(YT_DLP_PATH);
+		} else try {
+			fs.unlinkSync(YT_DLP_PATH);
+		} catch {}
 	}
 	const dir = path.dirname(YT_DLP_PATH);
 	if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-	console.log(`[yt-dlp] Downloading binary to ${YT_DLP_PATH}...`);
-	await downloadFile(YT_DLP_URL, YT_DLP_PATH);
-	if (process.platform !== "win32") fs.chmodSync(YT_DLP_PATH, "755");
+	const tmpPath = `${YT_DLP_PATH}.tmp.${Date.now()}`;
+	console.log(`[yt-dlp] Downloading binary to ${tmpPath}...`);
+	await downloadFile(YT_DLP_URL, tmpPath);
+	if (process.platform !== "win32") fs.chmodSync(tmpPath, "755");
+	fs.renameSync(tmpPath, YT_DLP_PATH);
 	console.log("[yt-dlp] Downloaded successfully.");
 	return YT_DLP_PATH;
 }
@@ -418,7 +422,8 @@ var Route$2 = createFileRoute("/api/youtube-meta")({ server: { handlers: { GET: 
 			dumpSingleJson: true,
 			noCheckCertificates: true,
 			noWarnings: true,
-			flatPlaylist: true
+			flatPlaylist: true,
+			extractorArgs: "youtube:player_client=android"
 		});
 		const getBestThumb = (thumbArray, fallback) => {
 			if (thumbArray && thumbArray.length > 0) {
@@ -433,7 +438,7 @@ var Route$2 = createFileRoute("/api/youtube-meta")({ server: { handlers: { GET: 
 			id: entry.id,
 			title: entry.title,
 			url: entry.url || `https://www.youtube.com/watch?v=${entry.id}`,
-			thumbnail: entry.id ? `https://i.ytimg.com/vi/${entry.id}/maxresdefault.jpg` : getBestThumb(entry.thumbnails, entry.thumbnail || null),
+			thumbnail: entry.id ? `https://i.ytimg.com/vi/${entry.id}/hqdefault.jpg` : getBestThumb(entry.thumbnails, entry.thumbnail || null),
 			artist: entry.uploader || entry.channel || "YouTube Audio",
 			duration: entry.duration || 0
 		})) : null;
@@ -462,7 +467,8 @@ var Route$1 = createFileRoute("/api/youtube-stream")({ server: { handlers: { GET
 			noWarnings: true,
 			callHome: false,
 			noCheckCertificates: true,
-			noPlaylist: true
+			noPlaylist: true,
+			extractorArgs: "youtube:player_client=android"
 		});
 		if (!directUrl || typeof directUrl !== "string") throw new Error("Could not get direct URL");
 		const range = request.headers.get("Range");
@@ -541,4 +547,4 @@ function getRouter() {
 	});
 }
 //#endregion
-export { getRouter, router_B2TtR64b_exports as t };
+export { getRouter, router_DFrouLUq_exports as t };
