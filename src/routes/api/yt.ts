@@ -51,9 +51,9 @@ export const Route = createFileRoute("/api/yt")({
             statusText: res.statusText,
             headers: responseHeaders,
           });
-        } catch (e) {
-          console.error("Youtube-dl error:", e);
-          return new Response("Failed to load video", { status: 500 });
+        } catch (error: any) {
+          console.error("Youtube-dl error:", error);
+          return new Response(String(error?.message || error), { status: 500 });
         }
       },
     },

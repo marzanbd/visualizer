@@ -73,9 +73,9 @@ export const Route = createFileRoute("/api/yt-info")({
               "Content-Type": "application/json",
             },
           });
-        } catch (error) {
+        } catch (error: any) {
           console.error("YouTube Info Error:", error);
-          return new Response("Failed to fetch info", { status: 500 });
+          return new Response(String(error?.message || error), { status: 500 });
         }
       },
     }
