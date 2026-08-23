@@ -1,13 +1,15 @@
-import { i as __toESM, n as __exportAll } from "../_runtime.mjs";
+import { o as __toESM, r as __exportAll } from "../_runtime.mjs";
 import { u as require_react } from "../_libs/@floating-ui/react-dom+[...].mjs";
 import { _ as useRouter, f as createRouter, g as createRootRoute, h as createFileRoute, l as Scripts, m as lazyRouteComponent, p as Outlet, u as HeadContent } from "../_libs/@tanstack/react-router+[...].mjs";
 import { s as require_jsx_runtime } from "../_libs/@radix-ui/react-collection+[...].mjs";
-import { r as TriangleAlert } from "../_libs/lucide-react.mjs";
+import { o as TriangleAlert } from "../_libs/lucide-react.mjs";
 import { a as union, i as string, n as number, r as object, t as literal } from "../_libs/zod.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/router-Do8NrD58.js
-var router_Do8NrD58_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
+import { t as require_src } from "../_libs/youtube-dl-exec.mjs";
+//#region node_modules/.nitro/vite/services/ssr/assets/router-C-yB6biL.js
+var router_C_yB6biL_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
+var import_src = /* @__PURE__ */ __toESM(require_src());
 function AppErrorComponent({ error }) {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("main", {
 		className: "flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-50",
@@ -274,9 +276,9 @@ function PreviewHostBridge() {
 	}, [router]);
 	return null;
 }
-var styles_default = "/assets/styles-Sw7NHrOk.css";
+var styles_default = "/assets/styles-BXokYn7-.css";
 var APP_NAME = "AURA";
-var Route$1 = createRootRoute({
+var Route$3 = createRootRoute({
 	head: () => ({
 		meta: [
 			{ charSet: "utf-8" },
@@ -338,13 +340,105 @@ var Route$1 = createRootRoute({
 		] })]
 	})
 });
-var $$splitComponentImporter = () => import("./routes-DPtheEAq.mjs");
-var rootRouteChildren = { IndexRoute: createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter, "component") }).update({
-	id: "/",
-	path: "/",
-	getParentRoute: () => Route$1
-}) };
-var routeTree = Route$1._addFileChildren(rootRouteChildren)._addFileTypes();
+var $$splitComponentImporter = () => import("./routes-yZrqBkzp.mjs");
+var Route$2 = createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter, "component") });
+var Route$1 = createFileRoute("/api/yt")({ server: { handlers: { GET: async ({ request }) => {
+	const url = new URL(request.url);
+	const ytUrl = url.searchParams.get("url");
+	url.searchParams.get("start");
+	if (!ytUrl || ytUrl.trim() === "") return new Response("Invalid YouTube URL", { status: 400 });
+	try {
+		const directUrl = await (0, import_src.default)(ytUrl, {
+			getUrl: true,
+			format: "bestaudio/best",
+			noWarnings: true,
+			callHome: false,
+			noCheckCertificates: true,
+			noPlaylist: true
+		});
+		if (!directUrl || typeof directUrl !== "string") throw new Error("Could not get direct URL");
+		const range = request.headers.get("Range");
+		const headers = {};
+		if (range) headers["Range"] = range;
+		const res = await fetch(directUrl.trim(), { headers });
+		const responseHeaders = new Headers();
+		responseHeaders.set("Access-Control-Allow-Origin", "*");
+		[
+			"content-type",
+			"content-length",
+			"content-range",
+			"accept-ranges"
+		].forEach((h) => {
+			if (res.headers.has(h)) responseHeaders.set(h, res.headers.get(h));
+		});
+		return new Response(res.body, {
+			status: res.status,
+			statusText: res.statusText,
+			headers: responseHeaders
+		});
+	} catch (e) {
+		console.error("Youtube-dl error:", e);
+		return new Response("Failed to load video", { status: 500 });
+	}
+} } } });
+var Route = createFileRoute("/api/yt-info")({ server: { handlers: { GET: async ({ request }) => {
+	const ytUrl = new URL(request.url).searchParams.get("url");
+	if (!ytUrl) return new Response("Missing URL parameter", { status: 400 });
+	try {
+		const info = await (0, import_src.default)(ytUrl, {
+			dumpSingleJson: true,
+			noCheckCertificates: true,
+			noWarnings: true,
+			flatPlaylist: true
+		});
+		const getBestThumb = (thumbArray, fallback) => {
+			if (thumbArray && thumbArray.length > 0) {
+				const maxRes = thumbArray.find((t) => t.url && t.url.includes("maxresdefault"));
+				if (maxRes) return maxRes.url;
+				return thumbArray[thumbArray.length - 1].url || fallback;
+			}
+			return fallback;
+		};
+		const isPlaylist = !!info.entries;
+		const entries = isPlaylist ? info.entries.map((entry) => ({
+			id: entry.id,
+			title: entry.title,
+			url: entry.url || `https://www.youtube.com/watch?v=${entry.id}`,
+			thumbnail: entry.id ? `https://i.ytimg.com/vi/${entry.id}/maxresdefault.jpg` : getBestThumb(entry.thumbnails, entry.thumbnail || null),
+			artist: entry.uploader || entry.channel || "YouTube Audio",
+			duration: entry.duration || 0
+		})) : null;
+		const result = {
+			isPlaylist,
+			entries,
+			title: info.title,
+			thumbnail: getBestThumb(info.thumbnails, info.thumbnail) || isPlaylist && entries?.[0]?.thumbnail || null,
+			artist: info.artist || info.creator || info.uploader || isPlaylist && entries?.[0]?.artist
+		};
+		return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
+	} catch (error) {
+		console.error("YouTube Info Error:", error);
+		return new Response("Failed to fetch info", { status: 500 });
+	}
+} } } });
+var rootRouteChildren = {
+	IndexRoute: Route$2.update({
+		id: "/",
+		path: "/",
+		getParentRoute: () => Route$3
+	}),
+	ApiYtRoute: Route$1.update({
+		id: "/api/yt",
+		path: "/api/yt",
+		getParentRoute: () => Route$3
+	}),
+	ApiYtInfoRoute: Route.update({
+		id: "/api/yt-info",
+		path: "/api/yt-info",
+		getParentRoute: () => Route$3
+	})
+};
+var routeTree = Route$3._addFileChildren(rootRouteChildren)._addFileTypes();
 function getRouter() {
 	return createRouter({
 		routeTree,
@@ -352,4 +446,4 @@ function getRouter() {
 	});
 }
 //#endregion
-export { getRouter, router_Do8NrD58_exports as t };
+export { getRouter, router_C_yB6biL_exports as t };
