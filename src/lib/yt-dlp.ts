@@ -6,8 +6,9 @@ import https from "node:https";
 
 const execFileAsync = promisify(execFile);
 const YT_DLP_PATH = "/tmp/yt-dlp";
-const YT_DLP_URL =
-  "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp";
+// Use a stable pinned version URL - won't expire
+const YT_DLP_VERSION = "2026.08.19";
+const YT_DLP_URL = `https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/yt-dlp`;
 
 function downloadFile(url: string, dest: string): Promise<void> {
   return new Promise((resolve, reject) => {
