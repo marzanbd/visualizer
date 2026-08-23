@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { youtubedl } from "@/lib/yt-dlp";
+import ytdl from "@distube/ytdl-core";
 
 export const Route = createFileRoute("/api/youtube-stream")({
   server: {
@@ -7,23 +7,16 @@ export const Route = createFileRoute("/api/youtube-stream")({
       GET: async ({ request }) => {
         const url = new URL(request.url);
         const ytUrl = url.searchParams.get("url");
-        const startStr = url.searchParams.get("start");
 
         if (!ytUrl || ytUrl.trim() === "") {
           return new Response("Invalid YouTube URL", { status: 400 });
         }
 
         try {
-          const directUrl = await youtubedl(ytUrl, {
-            getUrl: true,
-            format: "bestaudio/best",
-            noWarnings: true,
-            callHome: false,
-            noCheckCertificates: true,
-            noPlaylist: true,
-          });
+          const info = await ytdl.getInfo(ytUrl);
+          const format = ytdl.chooseFormat(info.formats, { filter: "audioonly", quality: "highestaudio" });
 
-          if (!directUrl || typeof directUrl !== 'string') {
+          if (!format || !format.url) {
             throw new Error("Could not get direct URL");
           }
 
@@ -33,7 +26,7 @@ export const Route = createFileRoute("/api/youtube-stream")({
             headers["Range"] = range;
           }
 
-          const res = await fetch(directUrl.trim(), { headers });
+          const res = await fetch(format.url, { headers });
 
           // Forward all relevant headers
           const responseHeaders = new Headers();
@@ -52,7 +45,7 @@ export const Route = createFileRoute("/api/youtube-stream")({
             headers: responseHeaders,
           });
         } catch (error: any) {
-          console.error("Youtube-dl error:", error);
+          console.error("Youtube stream error:", error);
           return new Response(String(error?.message || error), { status: 500 });
         }
       },
