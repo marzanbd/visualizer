@@ -3,5 +3,8 @@
   "launcherType": "Nodejs",
   "shouldAddHelpers": false,
   "supportsResponseStreaming": true,
+  "**/*.func": {
+    "includeFiles": "node_modules/youtube-dl-exec/bin/**"
+  },
   "runtime": "nodejs24.x"
 }

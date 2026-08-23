@@ -172,9 +172,6 @@ export default defineConfig(({ command, isPreview }) => ({
           nitro({
             preset: "vercel",
             serverDir: "./server",
-            externals: {
-              external: ['youtube-dl-exec']
-            },
             vercel: {
               functions: {
                 "**/*.func": {

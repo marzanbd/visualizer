@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import youtubedl from "youtube-dl-exec";
+import { youtubedl } from "@/lib/yt-dlp";
 
 export const Route = createFileRoute("/api/yt-info")({
   server: {
