@@ -5,10 +5,10 @@ import fs from "node:fs";
 import https from "node:https";
 
 const execFileAsync = promisify(execFile);
-const YT_DLP_PATH = process.platform === "win32" ? path.join(process.cwd(), "bin", "yt-dlp.exe") : "/tmp/yt-dlp";
+const YT_DLP_PATH = "/tmp/yt-dlp";
 // Use a stable pinned version URL - won't expire
 const YT_DLP_VERSION = "2026.08.19";
-const YT_DLP_URL = `https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/yt-dlp${process.platform === "win32" ? ".exe" : ""}`;
+const YT_DLP_URL = `https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/yt-dlp`;
 
 function downloadFile(url: string, dest: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -40,31 +40,36 @@ function downloadFile(url: string, dest: string): Promise<void> {
 }
 
 async function ensureYtDlp(): Promise<string> {
-  // Check if binary already exists at target path
+  // On Windows, use local binary
+  if (process.platform === "win32") {
+    // Try local bin/ directory
+    const localPath = path.join(process.cwd(), "bin", "yt-dlp.exe");
+    if (fs.existsSync(localPath)) return localPath;
+    // Try node_modules
+    const nmPath = path.join(
+      process.cwd(),
+      "node_modules",
+      "youtube-dl-exec",
+      "bin",
+      "yt-dlp.exe"
+    );
+    if (fs.existsSync(nmPath)) return nmPath;
+    throw new Error("yt-dlp.exe not found");
+  }
+
+  // On Linux (Vercel): use /tmp
   if (fs.existsSync(YT_DLP_PATH)) {
-    const stats = fs.statSync(YT_DLP_PATH);
-    if (stats.size > 1024) { // Only use if it's a valid binary, not a 0-byte corrupt file
-      if (process.platform !== "win32") {
-        try { fs.chmodSync(YT_DLP_PATH, "755"); } catch {}
-      }
-      return YT_DLP_PATH;
-    } else {
-      fs.unlinkSync(YT_DLP_PATH); // Remove corrupt file
-    }
+    // Make sure it's executable
+    try {
+      fs.chmodSync(YT_DLP_PATH, "755");
+    } catch {}
+    return YT_DLP_PATH;
   }
 
-  // Ensure directory exists (important for Windows local bin folder)
-  const dir = path.dirname(YT_DLP_PATH);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-
-  // Download yt-dlp
-  console.log(`[yt-dlp] Downloading binary to ${YT_DLP_PATH}...`);
+  // Download yt-dlp to /tmp
+  console.log("[yt-dlp] Downloading binary to /tmp...");
   await downloadFile(YT_DLP_URL, YT_DLP_PATH);
-  
-  if (process.platform !== "win32") {
-    fs.chmodSync(YT_DLP_PATH, "755");
-  }
-  
+  fs.chmodSync(YT_DLP_PATH, "755");
   console.log("[yt-dlp] Downloaded successfully.");
   return YT_DLP_PATH;
 }

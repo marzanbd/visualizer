@@ -8,7 +8,7 @@ import { n as clsx, t as cva } from "../_libs/class-variance-authority+clsx.mjs"
 import { t as twMerge } from "../_libs/tailwind-merge.mjs";
 import { n as create, t as persist } from "../_libs/zustand.mjs";
 import { t as require_youtube } from "../_libs/react-player.mjs";
-//#region node_modules/.nitro/vite/services/ssr/assets/routes-2hMe17Ml.js
+//#region node_modules/.nitro/vite/services/ssr/assets/routes-CCQ3rTtp.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var import_youtube = /* @__PURE__ */ __toESM(require_youtube());
@@ -181,7 +181,7 @@ var AudioEngine = class {
 			URL.revokeObjectURL(this.objectUrl);
 			this.objectUrl = null;
 		}
-		this.mediaEl.src = `/api/youtube-stream?url=${encodeURIComponent(ytUrl)}`;
+		this.mediaEl.src = `/api/yt?url=${encodeURIComponent(ytUrl)}`;
 		this.mediaSource?.connect(this.input);
 		this.source = "youtube";
 	}
@@ -1812,7 +1812,7 @@ function AuraApp() {
 		setError(null);
 		try {
 			let targetUrl = url;
-			const res = await fetch(`/api/youtube-meta?url=${encodeURIComponent(url)}`);
+			const res = await fetch(`/api/yt-info?url=${encodeURIComponent(url)}`);
 			let title = "YouTube Track";
 			let thumbnail = null;
 			let artist = null;
@@ -1839,9 +1839,6 @@ function AuraApp() {
 					}]);
 					useAuraStore.getState().setQueueIndex(0);
 				}
-			} else {
-				const errText = await res.text();
-				throw new Error(`Failed to load video info: ${errText || res.statusText}`);
 			}
 			await engine.loadYoutube(targetUrl);
 			engine.setVolume(useAuraStore.getState().volume);
