@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { youtubedl } from "@/lib/yt-dlp";
 
-export const Route = createFileRoute("/api/yt")({
+export const Route = createFileRoute("/api/youtube-stream")({
   server: {
     handlers: {
       GET: async ({ request }) => {

@@ -4,14 +4,17 @@ import { _ as useRouter, f as createRouter, g as createRootRoute, h as createFil
 import { s as require_jsx_runtime } from "../_libs/@radix-ui/react-collection+[...].mjs";
 import { o as TriangleAlert } from "../_libs/lucide-react.mjs";
 import { a as union, i as string, n as number, r as object, t as literal } from "../_libs/zod.mjs";
+import { createRequire } from "node:module";
+import nodeHTTPS from "node:https";
 import fs from "node:fs";
 import path from "node:path";
-import { execFile } from "node:child_process";
+import { execFile, execSync } from "node:child_process";
 import { promisify } from "node:util";
-//#region node_modules/.nitro/vite/services/ssr/assets/router-W-CTXnH3.js
-var router_W_CTXnH3_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
+//#region node_modules/.nitro/vite/services/ssr/assets/router-C9Orkpj6.js
+var router_C9Orkpj6_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
+var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
 function AppErrorComponent({ error }) {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("main", {
 		className: "flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-50",
@@ -280,7 +283,7 @@ function PreviewHostBridge() {
 }
 var styles_default = "/assets/styles-BXokYn7-.css";
 var APP_NAME = "AURA";
-var Route$3 = createRootRoute({
+var Route$4 = createRootRoute({
 	head: () => ({
 		meta: [
 			{ charSet: "utf-8" },
@@ -342,23 +345,51 @@ var Route$3 = createRootRoute({
 		] })]
 	})
 });
-var $$splitComponentImporter = () => import("./routes-C65X1Vyp.mjs");
-var Route$2 = createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter, "component") });
+var $$splitComponentImporter = () => import("./routes-CCQ3rTtp.mjs");
+var Route$3 = createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter, "component") });
 var execFileAsync = promisify(execFile);
-function getExecutableBinaryPath() {
-	const isWin = process.platform === "win32";
-	const binary = isWin ? "yt-dlp.exe" : "yt-dlp";
-	const sourcePath = path.join(process.cwd(), "bin", binary);
-	if (isWin) return sourcePath;
-	const tmpPath = path.join("/tmp", "yt-dlp");
-	if (!fs.existsSync(tmpPath)) try {
-		fs.copyFileSync(sourcePath, tmpPath);
-		fs.chmodSync(tmpPath, "755");
-	} catch (e) {
-		console.error("Failed to copy/chmod yt-dlp to /tmp:", e);
-		return sourcePath;
+var YT_DLP_PATH = "/tmp/yt-dlp";
+var YT_DLP_URL = `https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp`;
+function downloadFile(url, dest) {
+	return new Promise((resolve, reject) => {
+		const follow = (u) => {
+			nodeHTTPS.get(u, (res) => {
+				if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location) return follow(res.headers.location);
+				if (res.statusCode !== 200) {
+					reject(/* @__PURE__ */ new Error(`HTTP ${res.statusCode}`));
+					return;
+				}
+				const file = fs.createWriteStream(dest);
+				res.pipe(file);
+				file.on("finish", () => {
+					file.close();
+					resolve();
+				});
+				file.on("error", reject);
+			}).on("error", reject);
+		};
+		follow(url);
+	});
+}
+async function ensureYtDlp() {
+	if (process.platform === "win32") {
+		const localPath = path.join(process.cwd(), "bin", "yt-dlp.exe");
+		if (fs.existsSync(localPath)) return localPath;
+		const nmPath = path.join(process.cwd(), "node_modules", "youtube-dl-exec", "bin", "yt-dlp.exe");
+		if (fs.existsSync(nmPath)) return nmPath;
+		throw new Error("yt-dlp.exe not found");
 	}
-	return tmpPath;
+	if (fs.existsSync(YT_DLP_PATH)) {
+		try {
+			fs.chmodSync(YT_DLP_PATH, "755");
+		} catch {}
+		return YT_DLP_PATH;
+	}
+	console.log("[yt-dlp] Downloading binary to /tmp...");
+	await downloadFile(YT_DLP_URL, YT_DLP_PATH);
+	fs.chmodSync(YT_DLP_PATH, "755");
+	console.log("[yt-dlp] Downloaded successfully.");
+	return YT_DLP_PATH;
 }
 function formatFlags(flags) {
 	const args = [];
@@ -370,24 +401,21 @@ function formatFlags(flags) {
 	return args;
 }
 async function youtubedl(url, flags = {}) {
-	const binaryPath = getExecutableBinaryPath();
+	const binaryPath = await ensureYtDlp();
 	const args = [url, ...formatFlags(flags)];
 	try {
-		const { stdout } = await execFileAsync(binaryPath, args, { maxBuffer: 52428800 });
-		if (flags.dumpSingleJson) try {
-			return JSON.parse(stdout);
-		} catch (e) {
-			return stdout;
-		}
+		const { stdout } = await execFileAsync(binaryPath, args, {
+			maxBuffer: 52428800,
+			timeout: 6e4
+		});
+		if (flags.getUrl) return stdout.trim();
+		if (flags.dumpSingleJson) return JSON.parse(stdout);
 		return stdout;
 	} catch (error) {
-		if (error.stdout && flags.dumpSingleJson) try {
-			return JSON.parse(error.stdout);
-		} catch (e) {}
-		throw error;
+		throw new Error(`yt-dlp failed: ${error?.stderr || error?.message || String(error)}`);
 	}
 }
-var Route$1 = createFileRoute("/api/yt")({ server: { handlers: { GET: async ({ request }) => {
+var Route$2 = createFileRoute("/api/yt")({ server: { handlers: { GET: async ({ request }) => {
 	const url = new URL(request.url);
 	const ytUrl = url.searchParams.get("url");
 	url.searchParams.get("start");
@@ -421,14 +449,38 @@ var Route$1 = createFileRoute("/api/yt")({ server: { handlers: { GET: async ({ r
 			statusText: res.statusText,
 			headers: responseHeaders
 		});
-	} catch (e) {
-		console.error("Youtube-dl error:", e);
-		return new Response("Failed to load video", { status: 500 });
+	} catch (error) {
+		console.error("Youtube-dl error:", error);
+		return new Response(String(error?.message || error), { status: 500 });
 	}
 } } } });
-var Route = createFileRoute("/api/yt-info")({ server: { handlers: { GET: async ({ request }) => {
+var Route$1 = createFileRoute("/api/yt-info")({ server: { handlers: { GET: async ({ request }) => {
 	const ytUrl = new URL(request.url).searchParams.get("url");
 	if (!ytUrl) return new Response("Missing URL parameter", { status: 400 });
+	if (ytUrl === "debug") {
+		const fs = __require("node:fs");
+		const path = __require("node:path");
+		const { execSync } = __require("node:child_process");
+		const cwd = process.cwd();
+		const rootFiles = fs.readdirSync(cwd);
+		let binFiles = [];
+		const binDir = path.join(cwd, "bin");
+		if (fs.existsSync(binDir)) binFiles = fs.readdirSync(binDir);
+		let execResult = "not tried";
+		try {
+			const ytPath = path.join(binDir, "yt-dlp");
+			if (fs.existsSync(ytPath)) fs.chmodSync(ytPath, "755");
+			execResult = execSync(`${ytPath} --version`).toString();
+		} catch (e) {
+			execResult = e.message;
+		}
+		return new Response(JSON.stringify({
+			cwd,
+			rootFiles,
+			binFiles,
+			execResult
+		}, null, 2));
+	}
 	try {
 		const info = await youtubedl(ytUrl, {
 			dumpSingleJson: true,
@@ -463,27 +515,54 @@ var Route = createFileRoute("/api/yt-info")({ server: { handlers: { GET: async (
 		return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
 	} catch (error) {
 		console.error("YouTube Info Error:", error);
-		return new Response("Failed to fetch info", { status: 500 });
+		return new Response(String(error?.message || error), { status: 500 });
+	}
+} } } });
+var Route = createFileRoute("/api/yt-search")({ server: { handlers: { GET: async () => {
+	try {
+		const files = fs.readdirSync(process.cwd());
+		const binDir = path.join(process.cwd(), "bin");
+		let binFiles = [];
+		if (fs.existsSync(binDir)) binFiles = fs.readdirSync(binDir);
+		let execResult = "not tried";
+		try {
+			execResult = execSync(path.join(binDir, "yt-dlp") + " --version").toString();
+		} catch (e) {
+			execResult = e.message;
+		}
+		return new Response(JSON.stringify({
+			cwd: process.cwd(),
+			rootFiles: files,
+			binFiles,
+			execResult
+		}, null, 2), { headers: { "Content-Type": "application/json" } });
+	} catch (e) {
+		return new Response(String(e), { status: 500 });
 	}
 } } } });
 var rootRouteChildren = {
-	IndexRoute: Route$2.update({
+	IndexRoute: Route$3.update({
 		id: "/",
 		path: "/",
-		getParentRoute: () => Route$3
+		getParentRoute: () => Route$4
 	}),
-	ApiYtRoute: Route$1.update({
+	ApiYtRoute: Route$2.update({
 		id: "/api/yt",
 		path: "/api/yt",
-		getParentRoute: () => Route$3
+		getParentRoute: () => Route$4
 	}),
-	ApiYtInfoRoute: Route.update({
+	ApiYtInfoRoute: Route$1.update({
 		id: "/api/yt-info",
 		path: "/api/yt-info",
-		getParentRoute: () => Route$3
+		getParentRoute: () => Route$4
+	}),
+	ApiYtSearchRoute: Route.update({
+		id: "/api/yt-search",
+		path: "/api/yt-search",
+		getParentRoute: () => Route$4
 	})
 };
-var routeTree = Route$3._addFileChildren(rootRouteChildren)._addFileTypes();
+var routeTree = Route$4._addFileChildren(rootRouteChildren)._addFileTypes();
 function getRouter() {
 	return createRouter({
 		routeTree,
@@ -491,4 +570,4 @@ function getRouter() {
 	});
 }
 //#endregion
-export { getRouter, router_W_CTXnH3_exports as t };
+export { getRouter, router_C9Orkpj6_exports as t };

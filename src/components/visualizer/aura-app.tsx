@@ -182,7 +182,7 @@ export function AuraApp() {
       try {
         let targetUrl = url;
         
-        const res = await fetch(`/api/yt-info?url=${encodeURIComponent(url)}`);
+        const res = await fetch(`/api/youtube-meta?url=${encodeURIComponent(url)}`);
         let title = "YouTube Track";
         let thumbnail = null;
         let artist = null;
@@ -213,6 +213,9 @@ export function AuraApp() {
             }]);
             useAuraStore.getState().setQueueIndex(0);
           }
+        } else {
+          const errText = await res.text();
+          throw new Error(`Failed to load video info: ${errText || res.statusText}`);
         }
 
         // Always load into AudioEngine to drive visualizer

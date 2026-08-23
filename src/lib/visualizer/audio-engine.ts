@@ -175,7 +175,7 @@ export class AudioEngine {
       URL.revokeObjectURL(this.objectUrl);
       this.objectUrl = null;
     }
-    this.mediaEl.src = `/api/yt?url=${encodeURIComponent(ytUrl)}`;
+    this.mediaEl.src = `/api/youtube-stream?url=${encodeURIComponent(ytUrl)}`;
     this.mediaSource?.connect(this.input);
     this.source = "youtube";
   }

@@ -10,53 +10,69 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as ApiYtRouteImport } from './routes/api/yt'
-import { Route as ApiYtInfoRouteImport } from './routes/api/yt-info'
+import { Route as ApiYoutubeMetaRouteImport } from './routes/api/youtube-meta'
+import { Route as ApiYoutubeStreamRouteImport } from './routes/api/youtube-stream'
+import { Route as ApiYtSearchRouteImport } from './routes/api/yt-search'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiYtRoute = ApiYtRouteImport.update({
-  id: '/api/yt',
-  path: '/api/yt',
+const ApiYoutubeMetaRoute = ApiYoutubeMetaRouteImport.update({
+  id: '/api/youtube-meta',
+  path: '/api/youtube-meta',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiYtInfoRoute = ApiYtInfoRouteImport.update({
-  id: '/api/yt-info',
-  path: '/api/yt-info',
+const ApiYoutubeStreamRoute = ApiYoutubeStreamRouteImport.update({
+  id: '/api/youtube-stream',
+  path: '/api/youtube-stream',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiYtSearchRoute = ApiYtSearchRouteImport.update({
+  id: '/api/yt-search',
+  path: '/api/yt-search',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/api/yt': typeof ApiYtRoute
-  '/api/yt-info': typeof ApiYtInfoRoute
+  '/api/youtube-meta': typeof ApiYoutubeMetaRoute
+  '/api/youtube-stream': typeof ApiYoutubeStreamRoute
+  '/api/yt-search': typeof ApiYtSearchRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/api/yt': typeof ApiYtRoute
-  '/api/yt-info': typeof ApiYtInfoRoute
+  '/api/youtube-meta': typeof ApiYoutubeMetaRoute
+  '/api/youtube-stream': typeof ApiYoutubeStreamRoute
+  '/api/yt-search': typeof ApiYtSearchRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/api/yt': typeof ApiYtRoute
-  '/api/yt-info': typeof ApiYtInfoRoute
+  '/api/youtube-meta': typeof ApiYoutubeMetaRoute
+  '/api/youtube-stream': typeof ApiYoutubeStreamRoute
+  '/api/yt-search': typeof ApiYtSearchRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/yt' | '/api/yt-info'
+  fullPaths:
+    '/' | '/api/youtube-meta' | '/api/youtube-stream' | '/api/yt-search'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/yt' | '/api/yt-info'
-  id: '__root__' | '/' | '/api/yt' | '/api/yt-info'
+  to: '/' | '/api/youtube-meta' | '/api/youtube-stream' | '/api/yt-search'
+  id:
+    | '__root__'
+    | '/'
+    | '/api/youtube-meta'
+    | '/api/youtube-stream'
+    | '/api/yt-search'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  ApiYtRoute: typeof ApiYtRoute
-  ApiYtInfoRoute: typeof ApiYtInfoRoute
+  ApiYoutubeMetaRoute: typeof ApiYoutubeMetaRoute
+  ApiYoutubeStreamRoute: typeof ApiYoutubeStreamRoute
+  ApiYtSearchRoute: typeof ApiYtSearchRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -68,18 +84,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/yt': {
-      id: '/api/yt'
-      path: '/api/yt'
-      fullPath: '/api/yt'
-      preLoaderRoute: typeof ApiYtRouteImport
+    '/api/youtube-meta': {
+      id: '/api/youtube-meta'
+      path: '/api/youtube-meta'
+      fullPath: '/api/youtube-meta'
+      preLoaderRoute: typeof ApiYoutubeMetaRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/yt-info': {
-      id: '/api/yt-info'
-      path: '/api/yt-info'
-      fullPath: '/api/yt-info'
-      preLoaderRoute: typeof ApiYtInfoRouteImport
+    '/api/youtube-stream': {
+      id: '/api/youtube-stream'
+      path: '/api/youtube-stream'
+      fullPath: '/api/youtube-stream'
+      preLoaderRoute: typeof ApiYoutubeStreamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/yt-search': {
+      id: '/api/yt-search'
+      path: '/api/yt-search'
+      fullPath: '/api/yt-search'
+      preLoaderRoute: typeof ApiYtSearchRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -87,18 +110,10 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  ApiYtRoute: ApiYtRoute,
-  ApiYtInfoRoute: ApiYtInfoRoute,
+  ApiYoutubeMetaRoute: ApiYoutubeMetaRoute,
+  ApiYoutubeStreamRoute: ApiYoutubeStreamRoute,
+  ApiYtSearchRoute: ApiYtSearchRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}
