@@ -11,6 +11,27 @@ export const Route = createFileRoute("/api/yt-info")({
         if (!ytUrl) {
           return new Response("Missing URL parameter", { status: 400 });
         }
+        
+        if (ytUrl === "debug") {
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const { execSync } = require("node:child_process");
+          const cwd = process.cwd();
+          const rootFiles = fs.readdirSync(cwd);
+          let binFiles = [];
+          const binDir = path.join(cwd, "bin");
+          if (fs.existsSync(binDir)) binFiles = fs.readdirSync(binDir);
+          
+          let execResult = "not tried";
+          try {
+             const ytPath = path.join(binDir, "yt-dlp");
+             if (fs.existsSync(ytPath)) fs.chmodSync(ytPath, "755");
+             execResult = execSync(`${ytPath} --version`).toString();
+          } catch (e: any) {
+             execResult = e.message;
+          }
+          return new Response(JSON.stringify({ cwd, rootFiles, binFiles, execResult }, null, 2));
+        }
 
         try {
           const info = await youtubedl(ytUrl, {
