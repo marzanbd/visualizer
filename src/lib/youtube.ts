@@ -192,10 +192,22 @@ export async function resolveYouTubeClientMeta(
       // Ignore oembed error
     }
 
+    let resolvedVideoId: string | null = null;
+    if (thumbnail) {
+      const m = thumbnail.match(/\/vi(?:_webp)?\/([a-zA-Z0-9_-]{11})\//);
+      if (m?.[1]) {
+        resolvedVideoId = m[1];
+      }
+    }
+
+    const canonicalUrl = resolvedVideoId
+      ? `https://www.youtube.com/watch?v=${resolvedVideoId}&list=${playlistId}`
+      : playlistUrl;
+
     return {
-      videoId: null,
+      videoId: resolvedVideoId,
       playlistId,
-      canonicalUrl: playlistUrl,
+      canonicalUrl,
       title,
       artist,
       thumbnail,

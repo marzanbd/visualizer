@@ -582,24 +582,12 @@ export function AuraApp() {
         try {
           internal.unMute?.();
           internal.setVolume?.(Math.round(useAuraStore.getState().volume * 100));
-          if (activePlaylistId && !activeVideoId && Number(internal.getCurrentTime?.() || 0) <= 0.1) {
-            try {
-              internal.loadPlaylist?.({
-                listType: "playlist",
-                list: activePlaylistId,
-                index: 0,
-              });
-            } catch {
-              internal.playVideoAt?.(0);
-            }
-          } else {
-            internal.playVideo?.();
-          }
+          internal.playVideo?.();
         } catch {}
       }
       setPlaying(true);
     }
-  }, [engine, playing, setPlaying, source, ytStreamFailed, activePlaylistId, activeVideoId]);
+  }, [engine, playing, setPlaying, source, ytStreamFailed]);
 
   const onSeek = useCallback(
     (ratio: number) => {
@@ -666,7 +654,7 @@ export function AuraApp() {
         ? `https://www.youtube.com/watch?v=${activeVideoId}&list=${activePlaylistId}`
         : `https://www.youtube.com/watch?v=${activeVideoId}`)
     : (activePlaylistId
-        ? `https://www.youtube.com/watch?list=${activePlaylistId}`
+        ? `https://www.youtube.com/playlist?list=${activePlaylistId}`
         : ytUrl || "");
 
   const renderVisualizerNode = (isFooter: boolean) => (
@@ -868,21 +856,23 @@ export function AuraApp() {
                     controls={false}
                     playsinline
                     config={{
-                      playerVars: {
-                        autoplay: 1,
-                        mute: ytStreamFailed ? 0 : 1,
-                        cc_load_policy: 0,
-                        hl: "en",
-                        iv_load_policy: 3,
-                        rel: 0,
-                        modestbranding: 1,
-                        disablekb: 1,
-                        ...(activePlaylistId && !activeVideoId
-                          ? {
-                            listType: "playlist",
-                            list: activePlaylistId,
-                          }
-                          : {}),
+                      youtube: {
+                        playerVars: {
+                          autoplay: 1,
+                          mute: ytStreamFailed ? 0 : 1,
+                          cc_load_policy: 0,
+                          hl: "en",
+                          iv_load_policy: 3,
+                          rel: 0,
+                          modestbranding: 1,
+                          disablekb: 1,
+                          ...(activePlaylistId && !activeVideoId
+                            ? {
+                              listType: "playlist",
+                              list: activePlaylistId,
+                            }
+                            : {}),
+                        },
                       },
                     }}
                     style={{ position: "absolute", top: 0, left: 0 }}
@@ -894,17 +884,7 @@ export function AuraApp() {
                           try {
                             internal.unMute?.();
                             internal.setVolume?.(Math.round(useAuraStore.getState().volume * 100));
-                            if (activePlaylistId && !activeVideoId) {
-                              try {
-                                internal.loadPlaylist?.({
-                                  listType: "playlist",
-                                  list: activePlaylistId,
-                                  index: 0,
-                                });
-                              } catch {
-                                internal.playVideoAt?.(0);
-                              }
-                            } else if (useAuraStore.getState().playing) {
+                            if (useAuraStore.getState().playing) {
                               internal.playVideo?.();
                             }
                           } catch {}
@@ -963,6 +943,14 @@ export function AuraApp() {
                       );
                       if (ytStreamFailed) {
                         setCurrentTime(p.playedSeconds);
+                        const s = useAuraStore.getState();
+                        if (s.duration === 0) {
+                          const internal = playerRef.current?.getInternalPlayer?.();
+                          const dur = Number(internal?.getDuration?.() || 0);
+                          if (dur > 0) {
+                            setFileMeta(s.fileName, dur, s.thumbnail, s.artist);
+                          }
+                        }
                       } else if (engine.audioElement && ytMode === "video") {
                         const diff = Math.abs(
                           engine.audioElement.currentTime - p.playedSeconds
@@ -977,7 +965,7 @@ export function AuraApp() {
                     }}
                     onDuration={(d: number) => {
                       const s = useAuraStore.getState();
-                      if (d > 0 && s.duration === 0) {
+                      if (d > 0 && Math.abs(s.duration - d) > 0.5) {
                         setFileMeta(s.fileName, d, s.thumbnail, s.artist);
                       }
                     }}
