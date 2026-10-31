@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#07070A"/>
-  <path fill="#2DD4BF" fill-rule="evenodd" d="M16 6a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/>
-  <rect x="14" y="1" width="4" height="6" rx="2" fill="#2DD4BF"/>
-  <rect x="14" y="1" width="4" height="5" rx="2" fill="#2DD4BF" transform="rotate(72 16 16)"/>
-  <rect x="14" y="1" width="4" height="6.5" rx="2" fill="#2DD4BF" transform="rotate(144 16 16)"/>
-  <rect x="14" y="1" width="4" height="4.5" rx="2" fill="#2DD4BF" transform="rotate(216 16 16)"/>
-  <rect x="14" y="1" width="4" height="5.5" rx="2" fill="#2DD4BF" transform="rotate(288 16 16)"/>
-</svg>

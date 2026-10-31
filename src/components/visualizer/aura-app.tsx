@@ -20,6 +20,7 @@ import {
   isValidYouTubeUrl,
   resolveYouTubeClientMeta,
 } from "@/lib/youtube";
+import { initFirebaseAnalytics } from "@/lib/firebase";
 import ReactPlayer from "react-player/youtube";
 
 const Player = (ReactPlayer as any).default
@@ -1045,7 +1046,10 @@ function stripExt(name: string) {
 
 export function AuraShell() {
   const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+  useEffect(() => {
+    setReady(true);
+    void initFirebaseAnalytics();
+  }, []);
   if (!ready) {
     return (
       <main className="flex h-dvh flex-col items-center justify-center bg-bg px-6 text-center text-fg">

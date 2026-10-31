@@ -24,3 +24,4 @@ generateStaticIndex().catch((err) => {
   console.error("Failed to generate static index.html:", err);
   process.exit(1);
 });
+
