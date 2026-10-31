@@ -689,9 +689,9 @@ export function AuraApp() {
                   style={
                     active
                       ? {
-                          backgroundColor: activeTheme.accentHex,
-                          boxShadow: `0 0 16px rgba(${activeTheme.glow.join(",")}, 0.45)`,
-                        }
+                        backgroundColor: activeTheme.accentHex,
+                        boxShadow: `0 0 16px rgba(${activeTheme.glow.join(",")}, 0.45)`,
+                      }
                       : undefined
                   }
                 >
@@ -833,9 +833,9 @@ export function AuraApp() {
                         disablekb: 1,
                         ...(activePlaylistId && !activeVideoId
                           ? {
-                              listType: "playlist",
-                              list: activePlaylistId,
-                            }
+                            listType: "playlist",
+                            list: activePlaylistId,
+                          }
                           : {}),
                       },
                     }}
@@ -955,9 +955,9 @@ export function AuraApp() {
               style={
                 isDraggingSplit
                   ? {
-                      backgroundColor: activeTheme.accentHex,
-                      boxShadow: `0 0 14px ${activeTheme.accentHex}`,
-                    }
+                    backgroundColor: activeTheme.accentHex,
+                    boxShadow: `0 0 14px ${activeTheme.accentHex}`,
+                  }
                   : undefined
               }
             />
@@ -974,10 +974,10 @@ export function AuraApp() {
               style={
                 isDraggingSplit
                   ? {
-                      borderColor: activeTheme.accentHex,
-                      boxShadow: `0 0 18px rgba(${activeTheme.glow.join(",")}, 0.55)`,
-                      color: activeTheme.accentHex,
-                    }
+                    borderColor: activeTheme.accentHex,
+                    boxShadow: `0 0 18px rgba(${activeTheme.glow.join(",")}, 0.55)`,
+                    color: activeTheme.accentHex,
+                  }
                   : undefined
               }
             >

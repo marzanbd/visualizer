@@ -1,29 +1,34 @@
-import { initializeApp } from "firebase/app";
+import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
 import { getAnalytics, isSupported } from "firebase/analytics";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
-import { getFirestore, doc, setDoc, getDoc, collection, addDoc, query, where, getDocs, orderBy, limit } from "firebase/firestore";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyD3pgYXXsjbhkMt-16sFW1jAwQwKxm3yEs",
-  authDomain: "visualizer-of.firebaseapp.com",
-  projectId: "visualizer-of",
-  storageBucket: "visualizer-of.firebasestorage.app",
-  messagingSenderId: "736400525556",
-  appId: "1:736400525556:web:405bd40e3a2027637e36a1",
-  measurementId: "G-G6WZGVQNEL"
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
-
-// Analytics (only initialized if supported in the environment)
-let analytics = null;
-isSupported().then((supported) => {
-  if (supported) {
-    analytics = getAnalytics(app);
+export function getFirebaseApp(): FirebaseApp | null {
+  if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
+    return null;
   }
-});
+  return getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+}
 
-export { app, auth, db, analytics, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, doc, setDoc, getDoc, collection, addDoc, query, where, getDocs, orderBy, limit };
+export async function initFirebaseAnalytics() {
+  if (typeof window === "undefined") return null;
+  try {
+    const app = getFirebaseApp();
+    if (!app) return null;
+    const supported = await isSupported();
+    if (supported) {
+      return getAnalytics(app);
+    }
+  } catch {
+    // Ignore analytics blocker in strict browsers
+  }
+  return null;
+}
