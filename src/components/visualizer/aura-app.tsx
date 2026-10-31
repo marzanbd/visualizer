@@ -518,7 +518,19 @@ export function AuraApp() {
     [engine, setBusy, setError, setFileMeta, setPlaying, setQueueIndex, setSource, setYtState]
   );
 
+  const activePlaylistId = ytUrl ? extractPlaylistId(ytUrl) : null;
+  const activeVideoId = ytUrl ? extractVideoId(ytUrl) : null;
+  const isPlaylistMode = queue.length > 1;
+
   const onNext = useCallback(() => {
+    const internal = playerRef.current?.getInternalPlayer?.();
+    const playlist = internal?.getPlaylist?.();
+    if (Array.isArray(playlist) && playlist.length > 1) {
+      try {
+        internal.nextVideo?.();
+        return;
+      } catch {}
+    }
     if (queue.length > 1) {
       const nextIdx = (queueIndex + 1) % queue.length;
       void playQueueTrack(nextIdx);
@@ -529,6 +541,14 @@ export function AuraApp() {
   }, [queue.length, queueIndex, playQueueTrack, source, engine]);
 
   const onPrev = useCallback(() => {
+    const internal = playerRef.current?.getInternalPlayer?.();
+    const playlist = internal?.getPlaylist?.();
+    if (Array.isArray(playlist) && playlist.length > 1) {
+      try {
+        internal.previousVideo?.();
+        return;
+      } catch {}
+    }
     if (queue.length > 1) {
       const prevIdx = (queueIndex - 1 + queue.length) % queue.length;
       void playQueueTrack(prevIdx);
@@ -562,12 +582,24 @@ export function AuraApp() {
         try {
           internal.unMute?.();
           internal.setVolume?.(Math.round(useAuraStore.getState().volume * 100));
-          internal.playVideo?.();
+          if (activePlaylistId && !activeVideoId && Number(internal.getCurrentTime?.() || 0) <= 0.1) {
+            try {
+              internal.loadPlaylist?.({
+                listType: "playlist",
+                list: activePlaylistId,
+                index: 0,
+              });
+            } catch {
+              internal.playVideoAt?.(0);
+            }
+          } else {
+            internal.playVideo?.();
+          }
         } catch {}
       }
       setPlaying(true);
     }
-  }, [engine, playing, setPlaying, source, ytStreamFailed]);
+  }, [engine, playing, setPlaying, source, ytStreamFailed, activePlaylistId, activeVideoId]);
 
   const onSeek = useCallback(
     (ratio: number) => {
@@ -629,9 +661,6 @@ export function AuraApp() {
     return () => window.removeEventListener("keydown", onKey);
   }, [onFullscreen, onPlayPause, setMode, setPanel, source, startDemo, startMic]);
 
-  const isPlaylistMode = queue.length > 1;
-  const activePlaylistId = ytUrl ? extractPlaylistId(ytUrl) : null;
-  const activeVideoId = ytUrl ? extractVideoId(ytUrl) : null;
   const cleanIframeUrl = activeVideoId
     ? (activePlaylistId
         ? `https://www.youtube.com/watch?v=${activeVideoId}&list=${activePlaylistId}`
@@ -865,7 +894,17 @@ export function AuraApp() {
                           try {
                             internal.unMute?.();
                             internal.setVolume?.(Math.round(useAuraStore.getState().volume * 100));
-                            if (useAuraStore.getState().playing) {
+                            if (activePlaylistId && !activeVideoId) {
+                              try {
+                                internal.loadPlaylist?.({
+                                  listType: "playlist",
+                                  list: activePlaylistId,
+                                  index: 0,
+                                });
+                              } catch {
+                                internal.playVideoAt?.(0);
+                              }
+                            } else if (useAuraStore.getState().playing) {
                               internal.playVideo?.();
                             }
                           } catch {}
