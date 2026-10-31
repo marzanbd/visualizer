@@ -513,11 +513,11 @@ export class AudioEngine {
       barBeat === 2 && beatFrac > 0.5
         ? Math.pow(Math.max(0, 1 - (beatFrac - 0.5) * 4.5), 2.4) * 0.6
         : 0;
-    const kick = Math.max(kickEnv, ghostKick) * phraseIntensity;
+    const kick = Math.max(kickEnv, ghostKick) * phraseIntensity * 1.35;
 
     // Backbeat snare on beats 2 and 4
     const isBackbeat = barBeat === 1 || barBeat === 3;
-    const snareEnv = isBackbeat ? Math.pow(Math.max(0, 1 - beatFrac * 4.4), 2.2) : 0;
+    const snareEnv = isBackbeat ? Math.pow(Math.max(0, 1 - beatFrac * 4.4), 2.2) * 1.25 : 0;
 
     // Smooth eighth/sixteenth hi-hat groove
     const eighthFrac = (beatPos * 2) % 1;
@@ -530,9 +530,9 @@ export class AudioEngine {
     const formant2 = 0.46 + 0.13 * Math.cos(t * 1.05 + 1.8);
     const formant3 = 0.72 + 0.1 * Math.sin(t * 1.65 + 3.1);
 
-    const attackSmooth = 1 - Math.exp(-dt * 18.0);
-    const releaseSmooth = 1 - Math.exp(-dt * 9.0);
-    const peakFall = Math.exp(-dt * 1.85);
+    const attackSmooth = 1 - Math.exp(-dt * 45.0);
+    const releaseSmooth = 1 - Math.exp(-dt * 12.0);
+    const peakFall = Math.exp(-dt * 1.4);
 
     let bassSum = 0;
     let midsSum = 0;
@@ -545,7 +545,7 @@ export class AudioEngine {
       // 1. Sub-bass & Kick (0.00 - 0.18)
       const subShape = Math.exp(-Math.pow(u / 0.11, 1.8));
       const bassGroove = 0.5 + 0.5 * Math.sin(t * bps * Math.PI - u * 6.0);
-      const bassLine = subShape * (0.16 + kick * 0.64 + bassGroove * 0.16);
+      const bassLine = subShape * (0.18 + kick * 0.88 + bassGroove * 0.18);
 
       // 2. Warm Mids & Vocal/Synth Formants (0.15 - 0.78)
       const d1 = (u - formant1) / 0.085;
@@ -557,14 +557,14 @@ export class AudioEngine {
       const harmonic = (f1 + f2 + f3) * phraseIntensity;
 
       // 3. Snare body punch around upper-mids
-      const snareBand = Math.exp(-Math.pow((u - 0.38) / 0.15, 2)) * snareEnv * 0.48;
+      const snareBand = Math.exp(-Math.pow((u - 0.38) / 0.15, 2)) * snareEnv * 0.68;
 
       // 4. Crisp High-Frequency Air & Shimmer (smooth wave modulation, zero static jitter)
       const highEnv = Math.pow(Math.max(0, (u - 0.45) / 0.55), 1.3) * (1 - u * 0.35);
       const shimmer =
         0.55 +
         0.45 * Math.sin(t * 6.5 + i * 0.45) * Math.cos(t * 4.2 - i * 0.3);
-      const highs = highEnv * (hatEnv * 0.48 + snareEnv * 0.28 + 0.12) * shimmer;
+      const highs = highEnv * (hatEnv * 0.58 + snareEnv * 0.32 + 0.14) * shimmer;
 
       // Gentle valley contour between bars so adjacent bands have organic articulation
       const articulation = 0.9 + 0.1 * Math.sin(i * 0.55 + t * 2.4);
@@ -572,8 +572,8 @@ export class AudioEngine {
       const combined =
         (bassLine + harmonic + snareBand + highs) *
         articulation *
-        (0.76 * sensitivity);
-      const target = Math.min(0.94, Math.max(0.03, combined));
+        (0.92 * Math.max(0.65, sensitivity));
+      const target = Math.min(0.98, Math.max(0.03, combined));
 
       const rate = target > this.bands[i] ? attackSmooth : releaseSmooth;
       this.bands[i] += (target - this.bands[i]) * rate;

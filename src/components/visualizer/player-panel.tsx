@@ -3,6 +3,7 @@ import {
   AudioLines,
   FastForward,
   Home,
+  ListMusic,
   Maximize2,
   Mic,
   Minimize2,
@@ -42,6 +43,8 @@ export function PlayerPanel({
   onToggleYtMode,
   onToggleTabAudio,
   onResetHome,
+  isPlaylistMode,
+  onTogglePlaylist,
   renderPlayer,
 }: {
   engine: AudioEngine;
@@ -57,6 +60,8 @@ export function PlayerPanel({
   onToggleYtMode?: () => void;
   onToggleTabAudio?: () => void;
   onResetHome?: () => void;
+  isPlaylistMode?: boolean;
+  onTogglePlaylist?: () => void;
   renderPlayer?: () => ReactNode;
 }) {
   const source = useAuraStore((s) => s.source);
@@ -137,6 +142,23 @@ export function PlayerPanel({
               <span>YouTube / Link</span>
             </button>
           </Tip>
+
+          {isPlaylistMode && onTogglePlaylist && (
+            <Tip label="Toggle Playlist Drawer">
+              <button
+                type="button"
+                onClick={onTogglePlaylist}
+                className="flex items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-fg backdrop-blur-md transition-all hover:bg-white/[0.18] active:scale-95"
+                style={{
+                  color: activeTheme.accentHex,
+                  borderColor: `${activeTheme.accentHex}60`,
+                }}
+              >
+                <ListMusic className="size-3.5" />
+                <span>Playlist</span>
+              </button>
+            </Tip>
+          )}
 
           <Tip label="Open Local Audio or Video File">
             <button
@@ -319,22 +341,22 @@ export function PlayerPanel({
               <Tip
                 label={
                   tabAudioActive
-                    ? "Direct Tab Audio FFT Active (Click to disconnect)"
-                    : "Optional: Share browser tab audio for bit-exact hardware FFT"
+                    ? "Direct Tab Audio FFT Active (Bit-exact hardware spectrum)"
+                    : "Tip: Click to enable 100% Real Hardware FFT Spectrum for this tab"
                 }
               >
                 <button
                   type="button"
                   onClick={onToggleTabAudio}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono transition-all",
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-mono transition-all",
                     tabAudioActive
-                      ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-300"
-                      : "border-white/10 bg-white/5 text-muted hover:bg-white/10 hover:text-fg"
+                      ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.3)]"
+                      : "border-white/15 bg-white/10 text-fg/80 hover:bg-white/20 hover:text-fg"
                   )}
                 >
-                  <Waves className="size-2.5" />
-                  <span>{tabAudioActive ? "HD FFT Sync" : "Smart Sync"}</span>
+                  <Waves className={cn("size-3", tabAudioActive ? "text-emerald-300 animate-pulse" : "text-accent")} />
+                  <span>{tabAudioActive ? "Real Hardware FFT" : "HD Sound Sync"}</span>
                 </button>
               </Tip>
             )}
@@ -468,7 +490,18 @@ export function PlayerPanel({
             </div>
 
             {/* Audio/Video Mode Switcher */}
-            <div className="flex min-w-[96px] justify-end">
+            <div className="flex min-w-[96px] items-center gap-2 justify-end">
+              {isPlaylistMode && onTogglePlaylist && (
+                <button
+                  type="button"
+                  onClick={onTogglePlaylist}
+                  className="flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[10px] font-bold text-fg backdrop-blur-md transition-all hover:bg-white/15 active:scale-95"
+                  title="Toggle Playlist"
+                >
+                  <ListMusic className="size-3" style={{ color: activeTheme.accentHex }} />
+                  <span>List</span>
+                </button>
+              )}
               {source === "youtube" && onToggleYtMode && (
                 <div className="flex rounded-full border border-white/10 bg-white/5 p-0.5 backdrop-blur-md">
                   <button

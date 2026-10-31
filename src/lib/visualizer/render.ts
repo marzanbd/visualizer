@@ -211,16 +211,16 @@ function drawSpectrum(
   isFooter: boolean = false
 ) {
   const n = engine.bandCount;
-  const fieldW = Math.min(width * 0.9, 1100);
+  const fieldW = Math.min(width * 0.9, 1140);
 
   const step = fieldW / n;
-  const colGap = Math.max(1.2, step * 0.26);
-  const colW = Math.max(1.2, step - colGap);
+  const colGap = Math.max(1.2, step * 0.24);
+  const colW = Math.max(1.5, step - colGap);
 
-  const maxH = height * (isFooter ? 0.45 : 0.28);
+  const maxH = height * (isFooter ? 0.45 : 0.38);
   const startX = -fieldW / 2;
 
-  ctx.translate(0, isFooter ? height * 0.35 : height * 0.04);
+  ctx.translate(0, isFooter ? height * 0.35 : height * 0.05);
 
   const segH = 2.5;
   const segGap = 2;
@@ -231,55 +231,60 @@ function drawSpectrum(
     const v = engine.bands[i];
     const p = engine.peaks[i];
 
-    const colH = Math.max(segH, v * maxH);
-    const peakH = p * maxH;
+    // Power curve for lively bounce
+    const colH = Math.max(segH, Math.pow(v, 0.84) * maxH);
+    const peakH = Math.pow(p, 0.84) * maxH;
     const x = startX + i * step;
 
-    const baseCol = paletteColor(theme, u, v);
+    // Vibrant spectrum: Warm bass (red/orange) -> Neon green/cyan -> Violet/magenta highs
+    const hue = 25 + u * 225 + engine.rms * 35;
+    const sat = 86;
+    const lit = 58 + v * 24;
+
     const numSegs = Math.max(1, Math.floor(colH / segStep));
 
     for (let s = 0; s < numSegs; s++) {
       const segY = s * segStep;
       const tipRatio = numSegs > 1 ? s / (numSegs - 1) : 1;
-      const segColor = mix3(baseCol, theme.high, tipRatio * 0.55);
-      const alpha = 0.42 + tipRatio * 0.58;
+      const alpha = 0.45 + tipRatio * 0.55;
 
       if (s >= numSegs - 2) {
-        ctx.shadowBlur = 8 + v * 10;
-        ctx.shadowColor = rgba(theme.high, 0.85);
+        ctx.shadowBlur = 10 + v * 12;
+        ctx.shadowColor = `hsla(${hue}, 95%, 70%, 0.85)`;
       } else {
         ctx.shadowBlur = 0;
       }
 
-      ctx.fillStyle = rgba(segColor, alpha);
+      ctx.fillStyle = `hsla(${hue}, ${sat}%, ${lit + tipRatio * 10}%, ${alpha})`;
       ctx.fillRect(x, -(segY + segH), colW, segH);
 
       // Soft reflection below baseline
       if (!isFooter && s > 0) {
         ctx.shadowBlur = 0;
-        ctx.fillStyle = rgba(segColor, alpha * 0.28 * (1 - tipRatio * 0.5));
+        ctx.fillStyle = `hsla(${hue}, ${sat}%, ${lit}%, ${alpha * 0.25 * (1 - tipRatio * 0.5)})`;
         ctx.fillRect(x, segY, colW, segH);
       }
     }
     ctx.shadowBlur = 0;
 
-    if (peakH > segH) {
+    // Floating Peak Cap
+    if (peakH > segH + 2 && p > v + 0.015) {
       const peakSnapY = Math.floor(peakH / segStep) * segStep;
-      ctx.shadowBlur = 10;
-      ctx.shadowColor = rgba(theme.high, 0.95);
-      ctx.fillStyle = rgba(theme.high, 0.95);
+      ctx.shadowBlur = 12;
+      ctx.shadowColor = `hsla(${hue}, 95%, 75%, 0.95)`;
+      ctx.fillStyle = `hsla(${hue}, 95%, 90%, 1)`;
       ctx.fillRect(x, -(peakSnapY + segH), colW, segH);
       if (!isFooter) {
         ctx.shadowBlur = 0;
-        ctx.fillStyle = rgba(theme.high, 0.25);
+        ctx.fillStyle = `hsla(${hue}, 80%, 75%, 0.28)`;
         ctx.fillRect(x, peakSnapY, colW, segH);
       }
       ctx.shadowBlur = 0;
     }
   }
 
-  ctx.fillStyle = rgba(theme.mid, 0.22);
-  ctx.fillRect(-fieldW / 2, 0, fieldW, 1);
+  ctx.fillStyle = rgba(theme.mid, 0.28);
+  ctx.fillRect(-fieldW / 2, 0, fieldW, 1.2);
 }
 
 function drawOrbit(

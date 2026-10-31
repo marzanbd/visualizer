@@ -41,6 +41,7 @@ export function AuraApp() {
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1024 : true
   );
+  const [playlistDrawerOpen, setPlaylistDrawerOpen] = useState(false);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const playerRef = useRef<any>(null);
@@ -520,7 +521,16 @@ export function AuraApp() {
 
   const activePlaylistId = ytUrl ? extractPlaylistId(ytUrl) : null;
   const activeVideoId = ytUrl ? extractVideoId(ytUrl) : null;
-  const isPlaylistMode = queue.length > 1;
+  const isPlaylistMode = Boolean(activePlaylistId || queue.length > 1);
+
+  // Proactively poll YouTube player until playlist queue is populated
+  useEffect(() => {
+    if (!activePlaylistId || queue.length > 1) return;
+    const interval = setInterval(() => {
+      syncFromYouTubeIframe();
+    }, 450);
+    return () => clearInterval(interval);
+  }, [activePlaylistId, queue.length, syncFromYouTubeIframe]);
 
   const onNext = useCallback(() => {
     const internal = playerRef.current?.getInternalPlayer?.();
@@ -842,6 +852,8 @@ export function AuraApp() {
               onToggleYtMode={toggleYtMode}
               onToggleTabAudio={toggleTabAudio}
               onResetHome={resetToHome}
+              isPlaylistMode={isPlaylistMode}
+              onTogglePlaylist={() => setPlaylistDrawerOpen((prev) => !prev)}
               renderPlayer={() => (
                 <div className="relative size-full overflow-hidden rounded-2xl bg-black">
                   <Player
@@ -1071,6 +1083,8 @@ export function AuraApp() {
 
             {isPlaylistMode && (
               <PlaylistPanel
+                isOpen={playlistDrawerOpen}
+                onToggleOpen={setPlaylistDrawerOpen}
                 onPlayQueueItem={(idx) => {
                   void playQueueTrack(idx);
                 }}

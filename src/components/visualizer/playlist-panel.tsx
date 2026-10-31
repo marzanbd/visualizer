@@ -5,18 +5,26 @@ import { useAuraStore } from "@/lib/visualizer/store";
 
 export function PlaylistPanel({
   onPlayQueueItem,
+  onNext,
+  onPrev,
+  isOpen,
+  onToggleOpen,
 }: {
   onPlayQueueItem: (idx: number) => void;
   onNext: () => void;
   onPrev: () => void;
+  isOpen?: boolean;
+  onToggleOpen?: (open: boolean) => void;
 }) {
   const queue = useAuraStore((s) => s.queue);
   const queueIndex = useAuraStore((s) => s.queueIndex);
   const playing = useAuraStore((s) => s.playing);
   const setQueue = useAuraStore((s) => s.setQueue);
   const setQueueIndex = useAuraStore((s) => s.setQueueIndex);
-  const [collapsed, setCollapsed] = useState(true);
+  const [internalCollapsed, setInternalCollapsed] = useState(true);
   const [hintDismissed, setHintDismissed] = useState(true);
+
+  const collapsed = isOpen !== undefined ? !isOpen : internalCollapsed;
 
   useEffect(() => {
     const seen = localStorage.getItem("playlist-hint-seen");
@@ -29,7 +37,12 @@ export function PlaylistPanel({
       setHintDismissed(true);
       localStorage.setItem("playlist-hint-seen", "true");
     }
-    setCollapsed(!collapsed);
+    const nextCollapsed = !collapsed;
+    if (onToggleOpen) {
+      onToggleOpen(!nextCollapsed);
+    } else {
+      setInternalCollapsed(nextCollapsed);
+    }
   };
 
   const clearPlaylistToSingle = (e: React.MouseEvent) => {
@@ -118,6 +131,12 @@ export function PlaylistPanel({
 
       {/* Track List (Drawer Content) */}
       <div className="relative z-10 flex-1 overflow-y-auto py-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        {queue.length <= 1 && (
+          <div className="flex flex-col items-center justify-center py-10 gap-3 text-muted">
+            <div className="size-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+            <p className="text-xs font-mono tracking-wide">Syncing YouTube playlist tracks...</p>
+          </div>
+        )}
         {queue.map((item, idx) => {
           const isActive = idx === queueIndex;
           const isPast = idx < queueIndex;
