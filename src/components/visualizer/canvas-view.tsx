@@ -4,13 +4,19 @@ import { createDrawState, renderFrame } from "@/lib/visualizer/render";
 import { useAuraStore } from "@/lib/visualizer/store";
 import { themeById } from "@/lib/visualizer/themes";
 
-export function CanvasView({ engine, isFooter = false }: { engine: AudioEngine; isFooter?: boolean }) {
+export function CanvasView({
+  engine,
+  isFooter = false,
+}: {
+  engine: AudioEngine;
+  isFooter?: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d", { alpha: false });
+    const ctx = canvas.getContext("2d", { alpha: isFooter });
     if (!ctx) return;
 
     const draw = createDrawState();
@@ -19,29 +25,39 @@ export function CanvasView({ engine, isFooter = false }: { engine: AudioEngine; 
     let clock = 0;
     let running = true;
 
-    const resize = () => {
-      const parent = canvas.parentElement;
-      if (!parent) return;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const w = parent.clientWidth;
-      const h = parent.clientHeight;
-      canvas.width = Math.floor(w * dpr);
-      canvas.height = Math.floor(h * dpr);
-      canvas.style.width = `${w}px`;
-      canvas.style.height = `${h}px`;
+    // Offscreen scratch buffer so resizing the split pane NEVER clears accumulated glow/trails to black
+    const scratchCanvas = document.createElement("canvas");
+    const scratchCtx = scratchCanvas.getContext("2d");
+
+    const syncCanvasSize = (w: number, h: number, dpr: number, bg: [number, number, number]) => {
+      const targetW = Math.max(1, Math.floor(w * dpr));
+      const targetH = Math.max(1, Math.floor(h * dpr));
+      if (canvas.width === targetW && canvas.height === targetH) return;
+
+      const prevW = canvas.width;
+      const prevH = canvas.height;
+      const hadContent = prevW > 0 && prevH > 0 && scratchCtx;
+
+      if (hadContent) {
+        scratchCanvas.width = prevW;
+        scratchCanvas.height = prevH;
+        scratchCtx.clearRect(0, 0, prevW, prevH);
+        scratchCtx.drawImage(canvas, 0, 0);
+      }
+
+      canvas.width = targetW;
+      canvas.height = targetH;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const theme = themeById(useAuraStore.getState().themeId);
+
       if (!isFooter) {
-        ctx.fillStyle = `rgb(${theme.bg[0]},${theme.bg[1]},${theme.bg[2]})`;
+        ctx.fillStyle = `rgb(${bg[0]},${bg[1]},${bg[2]})`;
         ctx.fillRect(0, 0, w, h);
       }
-    };
 
-    resize();
-    const ro = new ResizeObserver(resize);
-    if (canvas.parentElement) {
-      ro.observe(canvas.parentElement);
-    }
+      if (hadContent) {
+        ctx.drawImage(scratchCanvas, 0, 0, prevW, prevH, 0, 0, w, h);
+      }
+    };
 
     const loop = (now: number) => {
       if (!running) return;
@@ -49,18 +65,26 @@ export function CanvasView({ engine, isFooter = false }: { engine: AudioEngine; 
       last = now;
       clock += dt;
       const s = useAuraStore.getState();
-      engine.sample(dt, s.sensitivity, clock);
+      const activeTheme = themeById(s.themeId);
       const parent = canvas.parentElement;
+      const w = Math.max(1, parent?.clientWidth || window.innerWidth);
+      const h = Math.max(1, parent?.clientHeight || window.innerHeight);
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+      // Synchronously resize right before drawing in the same animation frame
+      syncCanvasSize(w, h, dpr, activeTheme.bg);
+
+      engine.sample(dt, s.sensitivity, clock, s.playing, s.currentTime, s.volume);
       renderFrame(
         ctx,
-        parent?.clientWidth || window.innerWidth,
-        parent?.clientHeight || window.innerHeight,
+        w,
+        h,
         engine,
-        themeById(s.themeId),
+        activeTheme,
         s.mode,
         dt,
         draw,
-        isFooter,
+        isFooter
       );
       raf = requestAnimationFrame(loop);
     };
@@ -69,9 +93,8 @@ export function CanvasView({ engine, isFooter = false }: { engine: AudioEngine; 
     return () => {
       running = false;
       cancelAnimationFrame(raf);
-      ro.disconnect();
     };
-  }, [engine]);
+  }, [engine, isFooter]);
 
   return (
     <canvas

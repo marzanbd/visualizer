@@ -3,8 +3,5 @@
   "launcherType": "Nodejs",
   "shouldAddHelpers": false,
   "supportsResponseStreaming": true,
-  "**/*.func": {
-    "includeFiles": "bin/yt-dlp*"
-  },
   "runtime": "nodejs24.x"
 }

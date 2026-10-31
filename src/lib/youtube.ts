@@ -1,132 +1,206 @@
 /**
- * Pure JS YouTube audio extractor using YouTube's internal Innertube API
- * No binaries, no external dependencies - works on any Node.js serverless environment
+ * 100% Client-Side YouTube URL Parser & Metadata Resolver.
+ * Runs directly in the user's web browser with zero server/database dependencies.
  */
 
-const INNERTUBE_API_KEY = "AIzaSyAOghZGza2MQSZkY37cYAL85xNiRJSKHYg";
-
-// iOS client bypasses age-gates and sign-in requirements
-const IOS_CLIENT = {
-  clientName: "IOS",
-  clientVersion: "19.09.3",
-  deviceMake: "Apple",
-  deviceModel: "iPhone16,2",
-  osName: "iPhone",
-  osVersion: "17.5.1.21F90",
-  clientFormFactor: "SMALL_FORM_FACTOR",
-};
-
-export async function getYouTubeAudioUrl(videoId: string): Promise<string> {
-  const body = {
-    videoId,
-    context: {
-      client: {
-        ...IOS_CLIENT,
-        hl: "en",
-        gl: "US",
-        utcOffsetMinutes: 0,
-      },
-    },
-    contentCheckOk: true,
-    racyCheckOk: true,
-  };
-
-  const res = await fetch(
-    `https://www.youtube.com/youtubei/v1/player?key=${INNERTUBE_API_KEY}&prettyPrint=false`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": "com.google.ios.youtube/19.09.3 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X)",
-        "X-YouTube-Client-Name": "5",
-        "X-YouTube-Client-Version": IOS_CLIENT.clientVersion,
-        "Origin": "https://www.youtube.com",
-        "Accept-Language": "en-US,en;q=0.9",
-      },
-      body: JSON.stringify(body),
-    }
-  );
-
-  if (!res.ok) {
-    throw new Error(`Innertube API failed: ${res.status} ${res.statusText}`);
-  }
-
-  const data = await res.json();
-
-  if (data.playabilityStatus?.status !== "OK") {
-    throw new Error(
-      `Video unavailable: ${data.playabilityStatus?.reason || "Unknown reason"}`
-    );
-  }
-
-  const formats: any[] = data.streamingData?.adaptiveFormats || [];
-
-  // Prefer audio-only formats, sorted by bitrate
-  const audioFormats = formats
-    .filter(
-      (f) =>
-        f.mimeType?.startsWith("audio/") &&
-        f.url &&
-        !f.mimeType.includes("opus")
-    )
-    .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-
-  if (audioFormats.length === 0) {
-    // fallback: try any format with audio
-    const fallback = (data.streamingData?.formats || []).find(
-      (f: any) => f.url
-    );
-    if (fallback?.url) return fallback.url;
-    throw new Error("No audio stream found");
-  }
-
-  return audioFormats[0].url;
-}
-
-export async function getYouTubeInfo(videoId: string): Promise<{
+export interface YouTubeClientMeta {
+  videoId: string | null;
+  playlistId: string | null;
+  canonicalUrl: string;
   title: string;
   artist: string;
   thumbnail: string | null;
-  duration: number;
-}> {
-  // Use oEmbed for basic info - simpler and more reliable
-  const oembedUrl = `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`;
-  
+}
+
+const metaCache = new Map<string, { title: string; artist: string; thumbnail: string | null }>();
+
+export function extractVideoId(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  // Direct 11-char ID
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
+    return trimmed;
+  }
+
   try {
-    const res = await fetch(oembedUrl, {
-      headers: { "User-Agent": "Mozilla/5.0" }
-    });
-    if (res.ok) {
-      const data = await res.json();
-      return {
-        title: data.title || "Unknown",
-        artist: data.author_name || "YouTube",
-        thumbnail: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
-        duration: 0,
-      };
+    const parsed = new URL(trimmed.startsWith("http") ? trimmed : `https://${trimmed}`);
+    const host = parsed.hostname.replace(/^(www\.|m\.|music\.)/, "");
+
+    if (host === "youtu.be") {
+      const id = parsed.pathname.slice(1).split("/")[0]?.split("?")[0];
+      return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+    }
+
+    if (host === "youtube.com" || host === "youtube-nocookie.com") {
+      const v = parsed.searchParams.get("v");
+      if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
+
+      // /shorts/ID, /embed/ID, /live/ID, /v/ID
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      if (
+        parts.length >= 2 &&
+        (parts[0] === "shorts" || parts[0] === "embed" || parts[0] === "live" || parts[0] === "v")
+      ) {
+        const id = parts[1];
+        return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+      }
     }
   } catch {
-    // fall through
+    // Fallback regex
+    const match = trimmed.match(/(?:v=|youtu\.be\/|embed\/|shorts\/|live\/)([a-zA-Z0-9_-]{11})/);
+    if (match?.[1]) return match[1];
   }
-  
+
+  return null;
+}
+
+export function extractPlaylistId(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  try {
+    const parsed = new URL(trimmed.startsWith("http") ? trimmed : `https://${trimmed}`);
+    const list = parsed.searchParams.get("list");
+    return list && list.trim().length > 0 ? list.trim() : null;
+  } catch {
+    const match = trimmed.match(/[?&]list=([a-zA-Z0-9_-]+)/);
+    return match?.[1] ?? null;
+  }
+}
+
+export function isValidYouTubeUrl(input: string): boolean {
+  return Boolean(extractVideoId(input) || extractPlaylistId(input));
+}
+
+export function getThumbnailForVideoId(videoId: string, highRes = true): string {
+  return `https://i.ytimg.com/vi/${videoId}/${highRes ? "maxresdefault" : "hqdefault"}.jpg`;
+}
+
+export async function fetchVideoMetaById(videoId: string): Promise<{
+  title: string;
+  artist: string;
+  thumbnail: string;
+}> {
+  const cached = metaCache.get(videoId);
+  if (cached && cached.thumbnail) {
+    return {
+      title: cached.title,
+      artist: cached.artist,
+      thumbnail: cached.thumbnail,
+    };
+  }
+
+  const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
+  const defaultThumb = getThumbnailForVideoId(videoId, false);
+
+  // 1. Try YouTube official oEmbed (CORS enabled in modern browsers)
+  try {
+    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`;
+    const res = await fetch(oembedUrl);
+    if (res.ok) {
+      const data = (await res.json()) as { title?: string; author_name?: string; thumbnail_url?: string };
+      const result = {
+        title: data.title || `YouTube Track (${videoId})`,
+        artist: data.author_name || "YouTube",
+        thumbnail: getThumbnailForVideoId(videoId, true),
+      };
+      metaCache.set(videoId, result);
+      return result;
+    }
+  } catch {
+    // Fall through to noembed
+  }
+
+  // 2. Fallback to noembed.com (CORS-friendly public oEmbed proxy)
+  try {
+    const noembedUrl = `https://noembed.com/embed?url=${encodeURIComponent(watchUrl)}`;
+    const res = await fetch(noembedUrl);
+    if (res.ok) {
+      const data = (await res.json()) as { title?: string; author_name?: string; thumbnail_url?: string };
+      if (data.title) {
+        const result = {
+          title: data.title,
+          artist: data.author_name || "YouTube",
+          thumbnail: data.thumbnail_url || defaultThumb,
+        };
+        metaCache.set(videoId, result);
+        return result;
+      }
+    }
+  } catch {
+    // Ignore network error, return graceful fallback
+  }
+
   return {
-    title: "YouTube Track",
-    artist: "YouTube Audio",
-    thumbnail: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
-    duration: 0,
+    title: "YouTube Audio",
+    artist: "YouTube",
+    thumbnail: defaultThumb,
   };
 }
 
-function extractVideoId(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.hostname === "youtu.be") {
-      return parsed.pathname.slice(1).split("?")[0];
-    }
-    return parsed.searchParams.get("v");
-  } catch {
-    return null;
-  }
-}
+export async function resolveYouTubeClientMeta(
+  rawUrl: string,
+  mode: "auto" | "single" | "playlist" = "auto"
+): Promise<YouTubeClientMeta> {
+  const videoId = extractVideoId(rawUrl);
+  const rawListId = extractPlaylistId(rawUrl);
 
-export { extractVideoId };
+  // If a watch URL has a videoId AND an auto-generated YouTube Radio/Mix list (RD...),
+  // treat it as a single song in "auto" mode so normal song links don't trigger unwanted playlists.
+  const isRadioMixOnVideo = Boolean(videoId && rawListId && rawListId.startsWith("RD"));
+  const playlistId =
+    mode === "single" || (mode === "auto" && isRadioMixOnVideo) ? null : rawListId;
+
+  if (videoId) {
+    const meta = await fetchVideoMetaById(videoId);
+    const canonicalUrl = playlistId
+      ? `https://www.youtube.com/watch?v=${videoId}&list=${playlistId}`
+      : `https://www.youtube.com/watch?v=${videoId}`;
+
+    return {
+      videoId,
+      playlistId,
+      canonicalUrl,
+      title: meta.title,
+      artist: meta.artist,
+      thumbnail: meta.thumbnail,
+    };
+  }
+
+  if (playlistId) {
+    const playlistUrl = `https://www.youtube.com/playlist?list=${playlistId}`;
+    let title = "YouTube Playlist";
+    let artist = "YouTube";
+    let thumbnail: string | null = null;
+
+    try {
+      const res = await fetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(playlistUrl)}&format=json`
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          title?: string;
+          author_name?: string;
+          thumbnail_url?: string;
+        };
+        if (data.title) title = data.title;
+        if (data.author_name) artist = data.author_name;
+        if (data.thumbnail_url) thumbnail = data.thumbnail_url;
+      }
+    } catch {
+      // Ignore oembed error
+    }
+
+    return {
+      videoId: null,
+      playlistId,
+      canonicalUrl: playlistUrl,
+      title,
+      artist,
+      thumbnail,
+    };
+  }
+
+  throw new Error("Invalid YouTube link. Please paste a valid video or playlist URL.");
+}

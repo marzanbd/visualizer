@@ -1,18 +1,27 @@
-import { o as __toESM, r as __exportAll } from "../_runtime.mjs";
+import { o as __toESM } from "../_runtime.mjs";
 import { u as require_react } from "../_libs/@floating-ui/react-dom+[...].mjs";
 import { _ as useRouter, f as createRouter, g as createRootRoute, h as createFileRoute, l as Scripts, m as lazyRouteComponent, p as Outlet, u as HeadContent } from "../_libs/@tanstack/react-router+[...].mjs";
 import { s as require_jsx_runtime } from "../_libs/@radix-ui/react-collection+[...].mjs";
-import { o as TriangleAlert } from "../_libs/lucide-react.mjs";
+import { s as TriangleAlert } from "../_libs/lucide-react.mjs";
 import { a as union, i as string, n as number, r as object, t as literal } from "../_libs/zod.mjs";
 import nodeHTTPS from "node:https";
 import fs from "node:fs";
 import path from "node:path";
-import { execFile, execSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-//#region node_modules/.nitro/vite/services/ssr/assets/router-C3oRNjql.js
-var router_C3oRNjql_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
+//#region node_modules/.nitro/vite/services/ssr/assets/router-BA3DCO_v.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
+var __defProp = Object.defineProperty;
+var __exportAll = (all, no_symbols) => {
+	let target = {};
+	for (var name in all) __defProp(target, name, {
+		get: all[name],
+		enumerable: true
+	});
+	if (!no_symbols) __defProp(target, Symbol.toStringTag, { value: "Module" });
+	return target;
+};
 function AppErrorComponent({ error }) {
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("main", {
 		className: "flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-50",
@@ -279,7 +288,7 @@ function PreviewHostBridge() {
 	}, [router]);
 	return null;
 }
-var styles_default = "/assets/styles-BXokYn7-.css";
+var styles_default = "/assets/styles-DOLfKaUj.css";
 var APP_NAME = "AURA";
 var Route$4 = createRootRoute({
 	head: () => ({
@@ -343,25 +352,32 @@ var Route$4 = createRootRoute({
 		] })]
 	})
 });
-var $$splitComponentImporter = () => import("./routes-2hMe17Ml.mjs");
+var $$splitComponentImporter = () => import("./routes-CW4_TGHL.mjs");
 var Route$3 = createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter, "component") });
 var execFileAsync = promisify(execFile);
 var YT_DLP_PATH = process.platform === "win32" ? path.join(process.cwd(), "bin", "yt-dlp.exe") : "/tmp/yt-dlp";
-var YT_DLP_URL = `https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp${process.platform === "win32" ? ".exe" : "_linux"}`;
+var YT_DLP_URL = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp${process.platform === "win32" ? ".exe" : "_linux"}`;
 function downloadFile(url, dest) {
 	return new Promise((resolve, reject) => {
-		const follow = (u) => {
-			nodeHTTPS.get(u, (res) => {
-				if ((res.statusCode === 301 || res.statusCode === 302) && res.headers.location) return follow(res.headers.location);
+		const follow = (u, redirects = 0) => {
+			if (redirects > 10) {
+				reject(/* @__PURE__ */ new Error("Too many redirects"));
+				return;
+			}
+			nodeHTTPS.get(u, { headers: { "User-Agent": "Mozilla/5.0" } }, (res) => {
+				if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+					res.resume();
+					return follow(res.headers.location, redirects + 1);
+				}
 				if (res.statusCode !== 200) {
+					res.resume();
 					reject(/* @__PURE__ */ new Error(`HTTP ${res.statusCode}`));
 					return;
 				}
 				const file = fs.createWriteStream(dest);
 				res.pipe(file);
 				file.on("finish", () => {
-					file.close();
-					resolve();
+					file.close(() => resolve());
 				});
 				file.on("error", reject);
 			}).on("error", reject);
@@ -369,9 +385,10 @@ function downloadFile(url, dest) {
 		follow(url);
 	});
 }
+var downloadPromise = null;
 async function ensureYtDlp() {
 	if (fs.existsSync(YT_DLP_PATH)) {
-		if (fs.statSync(YT_DLP_PATH).size > 1e7) {
+		if (fs.statSync(YT_DLP_PATH).size > 5e6) {
 			if (process.platform !== "win32") try {
 				fs.chmodSync(YT_DLP_PATH, "755");
 			} catch {}
@@ -380,15 +397,23 @@ async function ensureYtDlp() {
 			fs.unlinkSync(YT_DLP_PATH);
 		} catch {}
 	}
-	const dir = path.dirname(YT_DLP_PATH);
-	if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-	const tmpPath = `${YT_DLP_PATH}.tmp.${Date.now()}`;
-	console.log(`[yt-dlp] Downloading binary to ${tmpPath}...`);
-	await downloadFile(YT_DLP_URL, tmpPath);
-	if (process.platform !== "win32") fs.chmodSync(tmpPath, "755");
-	fs.renameSync(tmpPath, YT_DLP_PATH);
-	console.log("[yt-dlp] Downloaded successfully.");
-	return YT_DLP_PATH;
+	if (!downloadPromise) downloadPromise = (async () => {
+		const dir = path.dirname(YT_DLP_PATH);
+		if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+		const tmpPath = `${YT_DLP_PATH}.tmp.${Date.now()}`;
+		console.log(`[yt-dlp] Downloading binary from ${YT_DLP_URL} to ${tmpPath}...`);
+		await downloadFile(YT_DLP_URL, tmpPath);
+		if (process.platform !== "win32") fs.chmodSync(tmpPath, "755");
+		if (fs.existsSync(YT_DLP_PATH)) try {
+			fs.unlinkSync(YT_DLP_PATH);
+		} catch {}
+		fs.renameSync(tmpPath, YT_DLP_PATH);
+		console.log("[yt-dlp] Downloaded successfully.");
+		return YT_DLP_PATH;
+	})().finally(() => {
+		downloadPromise = null;
+	});
+	return downloadPromise;
 }
 function formatFlags(flags) {
 	const args = [];
@@ -405,25 +430,166 @@ async function youtubedl(url, flags = {}) {
 	try {
 		const { stdout } = await execFileAsync(binaryPath, args, {
 			maxBuffer: 52428800,
-			timeout: 6e4
+			timeout: 45e3
 		});
-		if (flags.getUrl) return stdout.trim();
+		if (flags.getUrl) return stdout.trim().split(/\r?\n/)[0]?.trim() || "";
 		if (flags.dumpSingleJson) return JSON.parse(stdout);
 		return stdout;
 	} catch (error) {
 		throw new Error(`yt-dlp failed: ${error?.stderr || error?.message || String(error)}`);
 	}
 }
+var metaCache = /* @__PURE__ */ new Map();
+function extractVideoId(input) {
+	const trimmed = input.trim();
+	if (!trimmed) return null;
+	if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+	try {
+		const parsed = new URL(trimmed.startsWith("http") ? trimmed : `https://${trimmed}`);
+		const host = parsed.hostname.replace(/^(www\.|m\.|music\.)/, "");
+		if (host === "youtu.be") {
+			const id = parsed.pathname.slice(1).split("/")[0]?.split("?")[0];
+			return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+		}
+		if (host === "youtube.com" || host === "youtube-nocookie.com") {
+			const v = parsed.searchParams.get("v");
+			if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
+			const parts = parsed.pathname.split("/").filter(Boolean);
+			if (parts.length >= 2 && (parts[0] === "shorts" || parts[0] === "embed" || parts[0] === "live" || parts[0] === "v")) {
+				const id = parts[1];
+				return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+			}
+		}
+	} catch {
+		const match = trimmed.match(/(?:v=|youtu\.be\/|embed\/|shorts\/|live\/)([a-zA-Z0-9_-]{11})/);
+		if (match?.[1]) return match[1];
+	}
+	return null;
+}
+function extractPlaylistId(input) {
+	const trimmed = input.trim();
+	if (!trimmed) return null;
+	try {
+		const list = new URL(trimmed.startsWith("http") ? trimmed : `https://${trimmed}`).searchParams.get("list");
+		return list && list.trim().length > 0 ? list.trim() : null;
+	} catch {
+		return trimmed.match(/[?&]list=([a-zA-Z0-9_-]+)/)?.[1] ?? null;
+	}
+}
+function isValidYouTubeUrl(input) {
+	return Boolean(extractVideoId(input) || extractPlaylistId(input));
+}
+function getThumbnailForVideoId(videoId, highRes = true) {
+	return `https://i.ytimg.com/vi/${videoId}/${highRes ? "maxresdefault" : "hqdefault"}.jpg`;
+}
+async function fetchVideoMetaById(videoId) {
+	const cached = metaCache.get(videoId);
+	if (cached && cached.thumbnail) return {
+		title: cached.title,
+		artist: cached.artist,
+		thumbnail: cached.thumbnail
+	};
+	const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
+	const defaultThumb = getThumbnailForVideoId(videoId, false);
+	try {
+		const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`;
+		const res = await fetch(oembedUrl);
+		if (res.ok) {
+			const data = await res.json();
+			const result = {
+				title: data.title || `YouTube Track (${videoId})`,
+				artist: data.author_name || "YouTube",
+				thumbnail: getThumbnailForVideoId(videoId, true)
+			};
+			metaCache.set(videoId, result);
+			return result;
+		}
+	} catch {}
+	try {
+		const noembedUrl = `https://noembed.com/embed?url=${encodeURIComponent(watchUrl)}`;
+		const res = await fetch(noembedUrl);
+		if (res.ok) {
+			const data = await res.json();
+			if (data.title) {
+				const result = {
+					title: data.title,
+					artist: data.author_name || "YouTube",
+					thumbnail: data.thumbnail_url || defaultThumb
+				};
+				metaCache.set(videoId, result);
+				return result;
+			}
+		}
+	} catch {}
+	return {
+		title: "YouTube Audio",
+		artist: "YouTube",
+		thumbnail: defaultThumb
+	};
+}
+async function resolveYouTubeClientMeta(rawUrl, mode = "auto") {
+	const videoId = extractVideoId(rawUrl);
+	const rawListId = extractPlaylistId(rawUrl);
+	const isRadioMixOnVideo = Boolean(videoId && rawListId && rawListId.startsWith("RD"));
+	const playlistId = mode === "single" || mode === "auto" && isRadioMixOnVideo ? null : rawListId;
+	if (videoId) {
+		const meta = await fetchVideoMetaById(videoId);
+		return {
+			videoId,
+			playlistId,
+			canonicalUrl: playlistId ? `https://www.youtube.com/watch?v=${videoId}&list=${playlistId}` : `https://www.youtube.com/watch?v=${videoId}`,
+			title: meta.title,
+			artist: meta.artist,
+			thumbnail: meta.thumbnail
+		};
+	}
+	if (playlistId) {
+		const playlistUrl = `https://www.youtube.com/playlist?list=${playlistId}`;
+		let title = "YouTube Playlist";
+		let artist = "YouTube";
+		let thumbnail = null;
+		try {
+			const res = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(playlistUrl)}&format=json`);
+			if (res.ok) {
+				const data = await res.json();
+				if (data.title) title = data.title;
+				if (data.author_name) artist = data.author_name;
+				if (data.thumbnail_url) thumbnail = data.thumbnail_url;
+			}
+		} catch {}
+		return {
+			videoId: null,
+			playlistId,
+			canonicalUrl: playlistUrl,
+			title,
+			artist,
+			thumbnail
+		};
+	}
+	throw new Error("Invalid YouTube link. Please paste a valid video or playlist URL.");
+}
 var Route$2 = createFileRoute("/api/youtube-meta")({ server: { handlers: { GET: async ({ request }) => {
 	const ytUrl = new URL(request.url).searchParams.get("url");
 	if (!ytUrl) return new Response("Missing URL parameter", { status: 400 });
+	const listId = extractPlaylistId(ytUrl);
+	if (extractVideoId(ytUrl) && (!listId || listId.startsWith("RD"))) try {
+		const meta = await resolveYouTubeClientMeta(ytUrl, "single");
+		return new Response(JSON.stringify({
+			isPlaylist: false,
+			entries: null,
+			title: meta.title,
+			thumbnail: meta.thumbnail,
+			artist: meta.artist
+		}), { headers: { "Content-Type": "application/json" } });
+	} catch (err) {
+		return new Response(String(err?.message || err), { status: 400 });
+	}
 	try {
 		const info = await youtubedl(ytUrl, {
 			dumpSingleJson: true,
 			noCheckCertificates: true,
 			noWarnings: true,
-			flatPlaylist: true,
-			extractorArgs: "youtube:player_client=ios,android"
+			flatPlaylist: true
 		});
 		const getBestThumb = (thumbArray, fallback) => {
 			if (thumbArray && thumbArray.length > 0) {
@@ -433,11 +599,11 @@ var Route$2 = createFileRoute("/api/youtube-meta")({ server: { handlers: { GET: 
 			}
 			return fallback;
 		};
-		const isPlaylist = !!info.entries;
+		const isPlaylist = Array.isArray(info.entries) && info.entries.length > 0;
 		const entries = isPlaylist ? info.entries.map((entry) => ({
 			id: entry.id,
-			title: entry.title,
-			url: entry.url || `https://www.youtube.com/watch?v=${entry.id}`,
+			title: entry.title || "YouTube Track",
+			url: entry.url?.startsWith("http") ? entry.url : `https://www.youtube.com/watch?v=${entry.id}`,
 			thumbnail: entry.id ? `https://i.ytimg.com/vi/${entry.id}/hqdefault.jpg` : getBestThumb(entry.thumbnails, entry.thumbnail || null),
 			artist: entry.uploader || entry.channel || "YouTube Audio",
 			duration: entry.duration || 0
@@ -445,38 +611,72 @@ var Route$2 = createFileRoute("/api/youtube-meta")({ server: { handlers: { GET: 
 		const result = {
 			isPlaylist,
 			entries,
-			title: info.title,
+			title: info.title || entries?.[0]?.title || "YouTube Track",
 			thumbnail: getBestThumb(info.thumbnails, info.thumbnail) || isPlaylist && entries?.[0]?.thumbnail || null,
-			artist: info.artist || info.creator || info.uploader || isPlaylist && entries?.[0]?.artist
+			artist: info.artist || info.creator || info.uploader || isPlaylist && entries?.[0]?.artist || "YouTube"
 		};
 		return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
-	} catch (error) {
-		console.error("YouTube Info Error:", error);
-		return new Response(String(error?.message || error), { status: 500 });
+	} catch {
+		const meta = await resolveYouTubeClientMeta(ytUrl);
+		return new Response(JSON.stringify({
+			isPlaylist: false,
+			entries: null,
+			title: meta.title,
+			thumbnail: meta.thumbnail,
+			artist: meta.artist
+		}), { headers: { "Content-Type": "application/json" } });
 	}
 } } } });
+var streamUrlCache = /* @__PURE__ */ new Map();
+var pendingLookups = /* @__PURE__ */ new Map();
+async function resolveDirectStreamUrl(ytUrl) {
+	const videoId = extractVideoId(ytUrl);
+	const cacheKey = videoId || ytUrl.trim();
+	const cleanUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : ytUrl.trim();
+	const cached = streamUrlCache.get(cacheKey);
+	if (cached && cached.expiresAt > Date.now()) return cached.directUrl;
+	let pending = pendingLookups.get(cacheKey);
+	if (!pending) {
+		pending = (async () => {
+			const directUrl = await youtubedl(cleanUrl, {
+				getUrl: true,
+				format: "bestaudio/best",
+				noWarnings: true,
+				noCheckCertificates: true,
+				noPlaylist: true
+			});
+			if (!directUrl || typeof directUrl !== "string") throw new Error("Could not resolve direct audio URL");
+			const trimmed = directUrl.trim();
+			streamUrlCache.set(cacheKey, {
+				directUrl: trimmed,
+				expiresAt: Date.now() + 12e5
+			});
+			return trimmed;
+		})().finally(() => {
+			pendingLookups.delete(cacheKey);
+		});
+		pendingLookups.set(cacheKey, pending);
+	}
+	return pending;
+}
 var Route$1 = createFileRoute("/api/youtube-stream")({ server: { handlers: { GET: async ({ request }) => {
-	const url = new URL(request.url);
-	const ytUrl = url.searchParams.get("url");
-	url.searchParams.get("start");
+	const ytUrl = new URL(request.url).searchParams.get("url");
 	if (!ytUrl || ytUrl.trim() === "") return new Response("Invalid YouTube URL", { status: 400 });
 	try {
-		const directUrl = await youtubedl(ytUrl, {
-			getUrl: true,
-			format: "bestaudio/best",
-			noWarnings: true,
-			callHome: false,
-			noCheckCertificates: true,
-			noPlaylist: true,
-			extractorArgs: "youtube:player_client=ios,android"
-		});
-		if (!directUrl || typeof directUrl !== "string") throw new Error("Could not get direct URL");
+		const directUrl = await resolveDirectStreamUrl(ytUrl);
 		const range = request.headers.get("Range");
-		const headers = {};
+		const headers = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15" };
 		if (range) headers["Range"] = range;
-		const res = await fetch(directUrl.trim(), { headers });
+		let res = await fetch(directUrl, { headers });
+		if (res.status === 403 || res.status === 404) {
+			const videoId = extractVideoId(ytUrl);
+			streamUrlCache.delete(videoId || ytUrl.trim());
+			const freshUrl = await resolveDirectStreamUrl(ytUrl);
+			res = await fetch(freshUrl, { headers });
+		}
 		const responseHeaders = new Headers();
 		responseHeaders.set("Access-Control-Allow-Origin", "*");
+		responseHeaders.set("Accept-Ranges", "bytes");
 		[
 			"content-type",
 			"content-length",
@@ -491,31 +691,15 @@ var Route$1 = createFileRoute("/api/youtube-stream")({ server: { handlers: { GET
 			headers: responseHeaders
 		});
 	} catch (error) {
-		console.error("Youtube-dl error:", error);
+		console.error("YouTube stream error:", error);
 		return new Response(String(error?.message || error), { status: 500 });
 	}
 } } } });
 var Route = createFileRoute("/api/yt-search")({ server: { handlers: { GET: async () => {
-	try {
-		const files = fs.readdirSync(process.cwd());
-		const binDir = path.join(process.cwd(), "bin");
-		let binFiles = [];
-		if (fs.existsSync(binDir)) binFiles = fs.readdirSync(binDir);
-		let execResult = "not tried";
-		try {
-			execResult = execSync(path.join(binDir, "yt-dlp") + " --version").toString();
-		} catch (e) {
-			execResult = e.message;
-		}
-		return new Response(JSON.stringify({
-			cwd: process.cwd(),
-			rootFiles: files,
-			binFiles,
-			execResult
-		}, null, 2), { headers: { "Content-Type": "application/json" } });
-	} catch (e) {
-		return new Response(String(e), { status: 500 });
-	}
+	return new Response(JSON.stringify({
+		status: "ok",
+		engine: "client-browser-playback"
+	}), { headers: { "Content-Type": "application/json" } });
 } } } });
 var rootRouteChildren = {
 	IndexRoute: Route$3.update({
@@ -540,6 +724,7 @@ var rootRouteChildren = {
 	})
 };
 var routeTree = Route$4._addFileChildren(rootRouteChildren)._addFileTypes();
+var router_exports = /* @__PURE__ */ __exportAll({ getRouter: () => getRouter });
 function getRouter() {
 	return createRouter({
 		routeTree,
@@ -547,4 +732,4 @@ function getRouter() {
 	});
 }
 //#endregion
-export { getRouter, router_C3oRNjql_exports as t };
+export { getThumbnailForVideoId as a, fetchVideoMetaById as i, extractPlaylistId as n, isValidYouTubeUrl as o, extractVideoId as r, resolveYouTubeClientMeta as s, router_exports as t };

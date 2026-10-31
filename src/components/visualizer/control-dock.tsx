@@ -3,6 +3,7 @@ import {
   AudioLines,
   BarChart3,
   Circle,
+  Grid3x3,
   Maximize2,
   Mic,
   Minimize2,
@@ -10,6 +11,7 @@ import {
   Pause,
   Play,
   SlidersHorizontal,
+  Sparkles,
   Upload,
   Waves,
 } from "lucide-react";
@@ -23,13 +25,15 @@ import {
 import { cn, formatTime } from "@/lib/utils";
 import { useAuraStore } from "@/lib/visualizer/store";
 import { THEMES } from "@/lib/visualizer/themes";
-import type { VizMode } from "@/lib/visualizer/types";
+import { MODES, type VizMode } from "@/lib/visualizer/types";
 
 const MODE_ICONS: Record<VizMode, typeof Circle> = {
   halo: Circle,
   spectrum: BarChart3,
   orbit: Orbit,
   ribbon: Waves,
+  cyber: Grid3x3,
+  nebula: Sparkles,
 };
 
 export function ControlDock({
@@ -103,7 +107,7 @@ export function ControlDock({
       className={cn(
         "pointer-events-none absolute inset-x-0 bottom-0 z-20 dock-safe px-4",
         "transition-[opacity,transform] duration-fast ease-smooth-out",
-        visible ? "opacity-100" : "opacity-0 translate-y-2",
+        visible ? "opacity-100" : "opacity-0 translate-y-2"
       )}
     >
       <div
@@ -183,7 +187,7 @@ export function ControlDock({
                       "absolute inset-0 size-4 transition-[opacity,transform,filter] duration-fast ease-in-out",
                       playing
                         ? "opacity-100 scale-100 blur-0"
-                        : "opacity-0 scale-[0.25] blur-[4px]",
+                        : "opacity-0 scale-[0.25] blur-[4px]"
                     )}
                   />
                   <Play
@@ -191,7 +195,7 @@ export function ControlDock({
                       "absolute inset-0 size-4 ml-px transition-[opacity,transform,filter] duration-fast ease-in-out",
                       playing
                         ? "opacity-0 scale-[0.25] blur-[4px]"
-                        : "opacity-100 scale-100 blur-0",
+                        : "opacity-100 scale-100 blur-0"
                     )}
                   />
                 </span>
@@ -204,33 +208,33 @@ export function ControlDock({
           )}
 
           <div className="ml-2 flex items-center gap-2 pr-2">
-             <Tip label="Volume">
-                <SlidersHorizontal className="size-3 text-muted" />
-             </Tip>
-             <div className="w-16 sm:w-24">
-                <Slider
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={[volume]}
-                  onValueChange={(v) => setVolume(v[0] ?? 0.7)}
-                  aria-label="Volume"
-                />
-             </div>
+            <Tip label="Volume">
+              <SlidersHorizontal className="size-3 text-muted" />
+            </Tip>
+            <div className="w-16 sm:w-24">
+              <Slider
+                min={0}
+                max={1}
+                step={0.01}
+                value={[volume]}
+                onValueChange={(v) => setVolume(v[0] ?? 0.7)}
+                aria-label="Volume"
+              />
+            </div>
           </div>
 
           <span className="mx-1 hidden h-5 w-px bg-border sm:block" />
 
           <div role="tablist" aria-label="Visualization mode" className="flex items-center">
-            {(["halo", "spectrum", "orbit", "ribbon"] as VizMode[]).map((id) => {
+            {MODES.map(({ id, label }) => {
               const Icon = MODE_ICONS[id];
               const on = mode === id;
               return (
-                <Tip key={id} label={labelMode(id)}>
+                <Tip key={id} label={label}>
                   <Button
                     size="icon"
                     variant={on ? "quiet" : "ghost"}
-                    aria-label={labelMode(id)}
+                    aria-label={label}
                     aria-pressed={on}
                     onClick={() => setMode(id)}
                   >
@@ -252,15 +256,15 @@ export function ControlDock({
                   aria-pressed={themeId === theme.id}
                   onClick={() => setThemeId(theme.id)}
                   className={cn(
-                    "relative size-11 rounded-md transition-[background-color,transform] duration-quick ease-out hover:bg-fg/10 active:scale-[0.96]",
-                    themeId === theme.id && "bg-fg/10",
+                    "relative size-9 rounded-md transition-[background-color,transform] duration-quick ease-out hover:bg-fg/10 active:scale-[0.96]",
+                    themeId === theme.id && "bg-fg/10"
                   )}
                 >
                   <span
                     className={cn(
                       "mx-auto block size-3.5 rounded-full",
                       theme.swatchClass,
-                      themeId === theme.id && "ring-2 ring-fg ring-offset-2 ring-offset-bg-elevated",
+                      themeId === theme.id && "ring-2 ring-fg ring-offset-2 ring-offset-bg-elevated"
                     )}
                   />
                 </button>
@@ -269,17 +273,6 @@ export function ControlDock({
           </div>
 
           <div className="ml-auto flex items-center gap-1">
-            <Tip label="Sensitivity and themes">
-              <Button
-                size="icon"
-                variant={panel === "more" ? "quiet" : "ghost"}
-                aria-label="More controls"
-                aria-expanded={panel === "more"}
-                onClick={() => setPanel(panel === "more" ? "none" : "more")}
-              >
-                <SlidersHorizontal className="size-4" />
-              </Button>
-            </Tip>
             <Tip label={fullscreen ? "Exit fullscreen" : "Fullscreen"}>
               <Button
                 size="icon"
@@ -296,55 +289,6 @@ export function ControlDock({
             </Tip>
           </div>
         </div>
-
-        <div
-          className={cn(
-            "overflow-hidden rounded-2xl bg-bg-elevated/90 shadow-panel transition-[opacity,transform,max-height] duration-fast ease-smooth-out",
-            panel === "more"
-              ? "max-h-72 opacity-100"
-              : "pointer-events-none max-h-0 opacity-0",
-          )}
-        >
-          <div className="grid gap-4 p-4 sm:grid-cols-2">
-            <label className="flex flex-col gap-1">
-              <span className="flex items-center justify-between text-xs text-muted">
-                Sensitivity
-                <span className="font-mono tabular-nums text-subtle">
-                  {sensitivity.toFixed(2)}
-                </span>
-              </span>
-              <Slider
-                min={0.4}
-                max={2.4}
-                step={0.02}
-                value={[sensitivity]}
-                onValueChange={(v) => setSensitivity(v[0] ?? 1)}
-                aria-label="Sensitivity"
-              />
-            </label>
-            {/* Volume moved to main dock */}
-            <div className="flex items-center gap-1 sm:hidden" aria-label="Color theme">
-              {THEMES.map((theme) => (
-                <button
-                  key={theme.id}
-                  type="button"
-                  aria-label={theme.name}
-                  aria-pressed={themeId === theme.id}
-                  onClick={() => setThemeId(theme.id)}
-                  className="relative size-11 rounded-lg"
-                >
-                  <span
-                    className={cn(
-                      "mx-auto block size-4 rounded-full",
-                      theme.swatchClass,
-                      themeId === theme.id && "ring-2 ring-fg ring-offset-2 ring-offset-bg-elevated",
-                    )}
-                  />
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   );
@@ -357,11 +301,4 @@ function Tip({ label, children }: { label: string; children: ReactNode }) {
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   );
-}
-
-function labelMode(id: VizMode) {
-  if (id === "halo") return "Halo";
-  if (id === "spectrum") return "Bars";
-  if (id === "orbit") return "Orbit";
-  return "Wave";
 }

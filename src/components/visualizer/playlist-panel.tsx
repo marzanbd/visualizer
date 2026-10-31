@@ -1,12 +1,10 @@
 import { useState, useEffect } from "react";
-import { AudioLines, ListMusic, Music2, ChevronDown, ChevronUp } from "lucide-react";
+import { AudioLines, ListMusic, Music2, ChevronDown, ChevronUp, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuraStore } from "@/lib/visualizer/store";
 
 export function PlaylistPanel({
   onPlayQueueItem,
-  onNext,
-  onPrev,
 }: {
   onPlayQueueItem: (idx: number) => void;
   onNext: () => void;
@@ -15,11 +13,13 @@ export function PlaylistPanel({
   const queue = useAuraStore((s) => s.queue);
   const queueIndex = useAuraStore((s) => s.queueIndex);
   const playing = useAuraStore((s) => s.playing);
+  const setQueue = useAuraStore((s) => s.setQueue);
+  const setQueueIndex = useAuraStore((s) => s.setQueueIndex);
   const [collapsed, setCollapsed] = useState(true);
   const [hintDismissed, setHintDismissed] = useState(true);
 
   useEffect(() => {
-    const seen = localStorage.getItem('playlist-hint-seen');
+    const seen = localStorage.getItem("playlist-hint-seen");
     setHintDismissed(!!seen);
   }, []);
 
@@ -27,17 +27,24 @@ export function PlaylistPanel({
     if (e) e.stopPropagation();
     if (!hintDismissed) {
       setHintDismissed(true);
-      localStorage.setItem('playlist-hint-seen', 'true');
+      localStorage.setItem("playlist-hint-seen", "true");
     }
     setCollapsed(!collapsed);
+  };
+
+  const clearPlaylistToSingle = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const activeItem = queue[queueIndex];
+    setQueue(activeItem ? [activeItem] : []);
+    setQueueIndex(0);
   };
 
   const currentTrack = queue[queueIndex];
 
   return (
-    <div 
+    <div
       className={cn(
-        "absolute inset-x-0 bottom-0 z-50 flex h-full w-full flex-col bg-bg/80 backdrop-blur-2xl border-t border-white/10 shadow-[0_-10px_40px_rgba(0,0,0,0.5)] transition-transform duration-[600ms] ease-[cubic-bezier(0.23,1,0.32,1)]",
+        "absolute inset-x-0 bottom-0 z-50 flex h-full w-full flex-col bg-bg/85 backdrop-blur-2xl border-t border-white/10 shadow-[0_-10px_40px_rgba(0,0,0,0.5)] transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
         collapsed ? "translate-y-[calc(100%-4.5rem)]" : "translate-y-0"
       )}
     >
@@ -45,26 +52,30 @@ export function PlaylistPanel({
       {!hintDismissed && collapsed && (
         <div className="absolute -top-[5.5rem] right-4 flex flex-col items-end animate-bounce pointer-events-none z-50">
           <div className="relative rounded-2xl border border-accent/20 bg-black/80 px-5 py-3 text-sm font-medium text-white/90 shadow-[0_10px_40px_rgba(0,0,0,0.8)] backdrop-blur-2xl max-w-[240px] text-right leading-snug">
-            {/* Subtle inner glow */}
             <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-accent/10 to-transparent opacity-50" />
             <span className="relative z-10">
               <strong className="text-accent">Up Next:</strong> Click here to explore your playlist and change tracks.
             </span>
           </div>
           <div className="mr-5 -mt-1">
-             <ChevronDown className="size-6 text-accent/80 drop-shadow-[0_0_8px_rgba(var(--accent),0.5)]" />
+            <ChevronDown className="size-6 text-accent/80 drop-shadow-[0_0_8px_rgba(var(--accent),0.5)]" />
           </div>
         </div>
       )}
 
       {/* Header (Always Visible) */}
-      <div className="relative z-20 flex h-[4.5rem] shrink-0 items-center justify-between px-6 cursor-pointer hover:bg-white/[0.02] transition-colors" onClick={togglePlaylist}>
+      <div
+        className="relative z-20 flex h-[4.5rem] shrink-0 items-center justify-between px-6 cursor-pointer hover:bg-white/[0.02] transition-colors"
+        onClick={togglePlaylist}
+      >
         <div className="flex items-center gap-4 flex-1 min-w-0">
           <div className="flex size-10 items-center justify-center rounded-lg bg-accent/10 shrink-0">
             <ListMusic className="size-5 text-accent" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-xs font-medium tracking-widest text-accent uppercase opacity-80">Up Next</h3>
+            <h3 className="text-xs font-medium tracking-widest text-accent uppercase opacity-80">
+              Up Next
+            </h3>
             <p className="truncate text-sm font-semibold text-fg">
               {currentTrack ? currentTrack.title : "No Track"}
             </p>
@@ -72,21 +83,35 @@ export function PlaylistPanel({
         </div>
 
         {/* Header Controls */}
-        <div className="flex items-center gap-4 shrink-0">
-          <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 mr-2">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 mr-1">
             <span className="text-xs font-mono font-medium text-accent">{queueIndex + 1}</span>
             <span className="text-[10px] text-muted/50">/</span>
             <span className="text-[10px] font-mono text-muted">{queue.length}</span>
           </div>
-          
+
           <button
+            type="button"
             onClick={togglePlaylist}
+            title={collapsed ? "Expand Playlist" : "Collapse Playlist"}
             className={cn(
-              "flex size-10 items-center justify-center rounded-full transition-all hover:scale-105 active:scale-95",
-              (collapsed && !hintDismissed) ? "bg-accent text-bg shadow-[0_0_20px_rgba(var(--accent),0.5)] animate-pulse" : "bg-white/5 text-muted hover:bg-white/10 hover:text-fg"
+              "flex size-9 items-center justify-center rounded-full transition-all hover:scale-105 active:scale-95",
+              collapsed && !hintDismissed
+                ? "bg-accent text-bg shadow-[0_0_20px_rgba(var(--accent),0.5)] animate-pulse"
+                : "bg-white/5 text-muted hover:bg-white/10 hover:text-fg"
             )}
           >
-            {collapsed ? <ChevronUp className="size-5" /> : <ChevronDown className="size-5" />}
+            {collapsed ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={clearPlaylistToSingle}
+            title="Clear Playlist & Keep Current Song"
+            aria-label="Clear Playlist"
+            className="flex size-9 items-center justify-center rounded-full bg-white/5 text-muted transition-all hover:bg-danger/20 hover:text-danger hover:scale-105 active:scale-95"
+          >
+            <X className="size-4" />
           </button>
         </div>
       </div>
@@ -107,8 +132,8 @@ export function PlaylistPanel({
                 isActive
                   ? "bg-white/[0.06]"
                   : isPast
-                  ? "opacity-40 hover:opacity-70"
-                  : "hover:bg-white/[0.04]"
+                    ? "opacity-40 hover:opacity-70"
+                    : "hover:bg-white/[0.04]"
               )}
             >
               {/* Track Number / Playing Indicator */}
@@ -117,10 +142,22 @@ export function PlaylistPanel({
                   <div className="flex items-end justify-center gap-[3px] h-4">
                     {playing ? (
                       <>
-                        <span className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.7s_ease-in-out_infinite]" style={{ height: "14px" }} />
-                        <span className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.5s_ease-in-out_infinite_0.1s]" style={{ height: "16px" }} />
-                        <span className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.8s_ease-in-out_infinite_0.2s]" style={{ height: "12px" }} />
-                        <span className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.6s_ease-in-out_infinite_0.3s]" style={{ height: "15px" }} />
+                        <span
+                          className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.7s_ease-in-out_infinite]"
+                          style={{ height: "14px" }}
+                        />
+                        <span
+                          className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.5s_ease-in-out_infinite_0.1s]"
+                          style={{ height: "16px" }}
+                        />
+                        <span
+                          className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.8s_ease-in-out_infinite_0.2s]"
+                          style={{ height: "12px" }}
+                        />
+                        <span
+                          className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.6s_ease-in-out_infinite_0.3s]"
+                          style={{ height: "15px" }}
+                        />
                       </>
                     ) : (
                       <Music2 className="size-3.5 text-accent" />
@@ -149,10 +186,7 @@ export function PlaylistPanel({
                     <AudioLines className="size-4 text-muted/40" />
                   </div>
                 )}
-                {/* Active border glow */}
-                {isActive && (
-                  <div className="absolute inset-0 rounded-lg ring-1 ring-accent/60" />
-                )}
+                {isActive && <div className="absolute inset-0 rounded-lg ring-1 ring-accent/60" />}
               </div>
 
               {/* Text */}

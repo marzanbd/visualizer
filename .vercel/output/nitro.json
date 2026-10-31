@@ -1,5 +1,5 @@
 {
-  "date": "2026-08-23T09:29:22.618Z",
+  "date": "2026-10-31T06:25:59.383Z",
   "preset": "vercel",
   "framework": {
     "name": "nitro",
@@ -19,9 +19,6 @@
       "skewProtection": false,
       "cronHandlerRoute": "/_vercel/cron",
       "functions": {
-        "**/*.func": {
-          "includeFiles": "bin/yt-dlp*"
-        },
         "runtime": "nodejs24.x"
       }
     }

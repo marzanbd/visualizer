@@ -1,18 +1,29 @@
 import { useState } from "react";
-import { Search, X, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AudioLines, Loader2, Mic, Upload, X, Youtube } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useAuraStore } from "@/lib/visualizer/store";
+import { themeById } from "@/lib/visualizer/themes";
 
 export function SearchModal({
   isOpen,
   onClose,
   onPlay,
+  onUpload,
+  onMic,
+  onDemo,
 }: {
   isOpen: boolean;
   onClose: () => void;
-  onPlay: (url: string) => void;
+  onPlay: (url: string, linkMode?: "auto" | "single" | "playlist") => void;
+  onUpload?: () => void;
+  onMic?: () => void;
+  onDemo?: () => void;
 }) {
   const [url, setUrl] = useState("");
+  const [linkMode, setLinkMode] = useState<"auto" | "single" | "playlist">("auto");
   const [loading, setLoading] = useState(false);
+  const themeId = useAuraStore((s) => s.themeId);
+  const activeTheme = themeById(themeId);
 
   if (!isOpen) return null;
 
@@ -20,69 +31,155 @@ export function SearchModal({
     e.preventDefault();
     if (!url.trim()) return;
     setLoading(true);
-    // Simulate minor delay for UI polish, then trigger play
     setTimeout(() => {
-      onPlay(url.trim());
+      onPlay(url.trim(), linkMode);
       setLoading(false);
       setUrl("");
       onClose();
-    }, 400);
+    }, 150);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-300">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
       {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-md" onClick={onClose} />
-      
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-md" onClick={onClose} />
+
       {/* Modal Container */}
-      <div className="relative w-full max-w-md overflow-hidden rounded-[1.5rem] border border-white/10 bg-bg/80 shadow-[0_0_80px_rgba(0,0,0,0.8)] backdrop-blur-2xl transition-all scale-in-95 animate-in slide-in-from-bottom-8 duration-500 ease-out">
-        {/* Glow behind modal */}
-        <div className="pointer-events-none absolute -inset-px rounded-[1.5rem] bg-gradient-to-b from-accent/20 to-transparent opacity-50" />
-        
-        <div className="relative flex items-center justify-between border-b border-white/[0.06] px-6 py-4 bg-white/[0.02]">
+      <div className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-white/15 bg-bg-elevated/95 shadow-[0_0_80px_rgba(0,0,0,0.85)] backdrop-blur-2xl transition-all">
+        <div
+          className="pointer-events-none absolute -inset-px rounded-3xl opacity-30"
+          style={{
+            background: `radial-gradient(circle at top, ${activeTheme.accentHex}33, transparent 70%)`,
+          }}
+        />
+
+        <div className="relative flex items-center justify-between border-b border-white/[0.08] px-6 py-4 bg-white/[0.02]">
           <div className="flex items-center gap-3">
-            <div className="flex size-8 items-center justify-center rounded-lg bg-accent/10 shadow-inner">
-              <Search className="size-4 text-accent" />
+            <div
+              className="flex size-9 items-center justify-center rounded-xl bg-white/5 shadow-inner"
+              style={{ color: activeTheme.accentHex }}
+            >
+              <Youtube className="size-5" />
             </div>
-            <h2 className="text-lg font-bold tracking-wide text-fg">Search Music</h2>
+            <div>
+              <h2 className="text-base font-bold tracking-wide text-fg">Switch Audio Source</h2>
+              <p className="text-[11px] text-muted">Play directly from your browser</p>
+            </div>
           </div>
-          <button 
-            onClick={onClose} 
+          <button
+            type="button"
+            onClick={onClose}
             className="rounded-full p-2 text-muted transition-colors hover:bg-white/10 hover:text-fg"
           >
             <X className="size-5" />
           </button>
         </div>
-        
+
         <form onSubmit={handleSubmit} className="relative p-6">
-          <p className="mb-5 text-xs text-muted/80 leading-relaxed">
-            Paste a <span className="text-fg font-medium">YouTube</span> or <span className="text-fg font-medium">YouTube Music</span> link below to play it instantly.
-          </p>
+          <label className="mb-2 block text-xs font-medium text-muted">
+            YouTube Video, Music, or Playlist URL
+          </label>
           <div className="group relative flex items-center">
-            {/* Input Glow */}
-            <div className="absolute -inset-0.5 rounded-xl bg-gradient-to-r from-accent/40 to-accent/0 opacity-0 blur transition duration-500 group-focus-within:opacity-100" />
-            
-            <Search className="absolute left-4 z-10 size-5 text-muted transition-colors group-focus-within:text-accent" />
+            <Youtube
+              className="absolute left-4 z-10 size-5 text-muted transition-colors"
+              style={{ color: url ? activeTheme.accentHex : undefined }}
+            />
             <input
               type="text"
               autoFocus
-              placeholder="https://youtube.com/watch?v=..."
-              className="relative w-full rounded-xl border border-white/10 bg-black/40 py-3.5 pl-12 pr-5 text-sm text-fg placeholder:text-muted/50 backdrop-blur-sm transition-all focus:border-accent/50 focus:bg-black/60 focus:outline-none focus:ring-1 focus:ring-accent/50"
+              placeholder="https://youtube.com/watch?v=... or playlist link"
+              className="relative w-full rounded-2xl border border-white/15 bg-black/50 py-3.5 pl-12 pr-4 text-sm text-fg placeholder:text-muted/50 backdrop-blur-sm transition-all focus:border-white/35 focus:bg-black/70 focus:outline-none"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               disabled={loading}
             />
           </div>
-          
-          <div className="mt-6 flex justify-end">
-            <button 
-              type="submit" 
-              disabled={!url.trim() || loading} 
-              className="relative flex items-center justify-center gap-2 rounded-full bg-accent px-6 py-2.5 text-xs font-bold text-bg transition-all hover:bg-accent/90 hover:shadow-[0_0_15px_rgba(var(--accent),0.4)] hover:scale-105 active:scale-95 disabled:opacity-50 disabled:pointer-events-none"
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/40 p-1">
+              {(
+                [
+                  { id: "auto", label: "Auto" },
+                  { id: "single", label: "Single" },
+                  { id: "playlist", label: "Playlist" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLinkMode(opt.id)}
+                  className={cn(
+                    "rounded-lg px-3 py-1 text-xs font-medium transition-all",
+                    linkMode === opt.id
+                      ? "bg-white/15 text-white"
+                      : "text-muted hover:text-fg"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              disabled={!url.trim() || loading}
+              className="relative flex items-center justify-center gap-2 rounded-2xl px-6 py-2.5 text-xs font-bold text-black transition-all hover:scale-105 active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
+              style={{
+                backgroundColor: activeTheme.accentHex,
+                boxShadow: `0 0 20px rgba(${activeTheme.glow.join(",")}, 0.35)`,
+              }}
             >
               {loading ? <Loader2 className="size-4 animate-spin" /> : null}
-              Play Audio
+              Play in Browser
             </button>
+          </div>
+
+          {/* Quick switch to Local File / Mic / Synth */}
+          <div className="mt-6 border-t border-white/10 pt-5">
+            <p className="mb-3 text-[11px] font-mono uppercase tracking-wider text-muted/70">
+              Or switch to another local source
+            </p>
+            <div className="grid grid-cols-3 gap-2.5">
+              {onUpload && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onUpload();
+                  }}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-xs font-medium text-fg/85 transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  <Upload className="size-4" style={{ color: activeTheme.accentHex }} />
+                  <span>Local File</span>
+                </button>
+              )}
+              {onMic && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onMic();
+                  }}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-xs font-medium text-fg/85 transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  <Mic className="size-4" style={{ color: activeTheme.accentHex }} />
+                  <span>Microphone</span>
+                </button>
+              )}
+              {onDemo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onDemo();
+                  }}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-xs font-medium text-fg/85 transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  <AudioLines className="size-4" style={{ color: activeTheme.accentHex }} />
+                  <span>Synth Demo</span>
+                </button>
+              )}
+            </div>
           </div>
         </form>
       </div>
