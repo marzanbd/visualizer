@@ -549,13 +549,25 @@ export function AuraApp() {
   const onPlayPause = useCallback(() => {
     if (source === "idle") return;
 
+    const internal = playerRef.current?.getInternalPlayer?.();
     if (playing) {
       engine.pause();
+      try {
+        internal?.pauseVideo?.();
+      } catch {}
+      setPlaying(false);
     } else {
       engine.play();
+      if (ytStreamFailed && internal) {
+        try {
+          internal.unMute?.();
+          internal.setVolume?.(Math.round(useAuraStore.getState().volume * 100));
+          internal.playVideo?.();
+        } catch {}
+      }
+      setPlaying(true);
     }
-    setPlaying(!playing);
-  }, [engine, playing, setPlaying, source]);
+  }, [engine, playing, setPlaying, source, ytStreamFailed]);
 
   const onSeek = useCallback(
     (ratio: number) => {
@@ -621,8 +633,12 @@ export function AuraApp() {
   const activePlaylistId = ytUrl ? extractPlaylistId(ytUrl) : null;
   const activeVideoId = ytUrl ? extractVideoId(ytUrl) : null;
   const cleanIframeUrl = activeVideoId
-    ? `https://www.youtube.com/watch?v=${activeVideoId}`
-    : ytUrl || "";
+    ? (activePlaylistId
+        ? `https://www.youtube.com/watch?v=${activeVideoId}&list=${activePlaylistId}`
+        : `https://www.youtube.com/watch?v=${activeVideoId}`)
+    : (activePlaylistId
+        ? `https://www.youtube.com/watch?list=${activePlaylistId}`
+        : ytUrl || "");
 
   const renderVisualizerNode = (isFooter: boolean) => (
     <div
@@ -825,7 +841,7 @@ export function AuraApp() {
                     config={{
                       playerVars: {
                         autoplay: 1,
-                        mute: 1,
+                        mute: ytStreamFailed ? 0 : 1,
                         cc_load_policy: 0,
                         hl: "en",
                         iv_load_policy: 3,
@@ -842,15 +858,26 @@ export function AuraApp() {
                     }}
                     style={{ position: "absolute", top: 0, left: 0 }}
                     onReady={() => {
-                      if (ytStreamFailed) setBusy(false);
-                      enforceSingleAudioSource(
-                        ytStreamFailed,
-                        useAuraStore.getState().volume
-                      );
+                      setBusy(false);
+                      const internal = playerRef.current?.getInternalPlayer?.();
+                      if (internal) {
+                        if (ytStreamFailed) {
+                          try {
+                            internal.unMute?.();
+                            internal.setVolume?.(Math.round(useAuraStore.getState().volume * 100));
+                            if (useAuraStore.getState().playing) {
+                              internal.playVideo?.();
+                            }
+                          } catch {}
+                        } else {
+                          internal.mute?.();
+                          internal.setVolume?.(0);
+                        }
+                      }
                       syncFromYouTubeIframe();
                     }}
                     onStart={() => {
-                      if (ytStreamFailed) setBusy(false);
+                      setBusy(false);
                       enforceSingleAudioSource(
                         ytStreamFailed,
                         useAuraStore.getState().volume
@@ -858,7 +885,10 @@ export function AuraApp() {
                       syncFromYouTubeIframe();
                     }}
                     onPlay={() => {
-                      if (ytStreamFailed) setBusy(false);
+                      setBusy(false);
+                      if (ytStreamFailed) {
+                        setPlaying(true);
+                      }
                       enforceSingleAudioSource(
                         ytStreamFailed,
                         useAuraStore.getState().volume
@@ -878,6 +908,11 @@ export function AuraApp() {
                         }
                       }
                       syncFromYouTubeIframe();
+                    }}
+                    onPause={() => {
+                      if (ytStreamFailed && !useAuraStore.getState().busy) {
+                        setPlaying(false);
+                      }
                     }}
                     onBufferEnd={() => {
                       if (ytStreamFailed) setBusy(false);
@@ -912,6 +947,12 @@ export function AuraApp() {
                     }}
                     onEnded={() => {
                       if (ytStreamFailed) {
+                        const internal = playerRef.current?.getInternalPlayer?.();
+                        const playlist = internal?.getPlaylist?.();
+                        if (Array.isArray(playlist) && playlist.length > 1) {
+                          syncFromYouTubeIframe();
+                          return;
+                        }
                         const state = useAuraStore.getState();
                         if (state.queue.length > 1) {
                           window.dispatchEvent(new CustomEvent("play-next-track"));

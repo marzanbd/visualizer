@@ -230,23 +230,21 @@ export function PlayerPanel({
               : "aspect-square w-[66%] max-w-[420px] max-h-[48vh] rounded-[2.25rem] mx-auto"
           )}
         >
-          {/* YouTube Video Player Container */}
+          {/* YouTube Video Player Container — Always rendered with full opacity so browser never throttles background audio */}
           {source === "youtube" && renderPlayer && (
             <div
               className={cn(
-                "absolute inset-0 size-full transition-opacity duration-300",
-                ytMode === "video"
-                  ? "z-20 opacity-100"
-                  : "z-0 opacity-0 pointer-events-none"
+                "absolute inset-0 size-full",
+                ytMode === "video" ? "z-20" : "z-0"
               )}
             >
               {renderPlayer()}
             </div>
           )}
 
-          {/* Artwork or Fallback View when not in YouTube Video mode */}
+          {/* Artwork View when in Audio mode — Sits at z-10 with pointer-events-none so player is hidden visually but stays 100% active to browser */}
           {(source !== "youtube" || ytMode !== "video") && (
-            <div className="absolute inset-0 z-10 size-full">
+            <div className="absolute inset-0 z-10 size-full pointer-events-none">
               {source === "youtube" && thumbnail ? (
                 <img
                   src={thumbnail}
