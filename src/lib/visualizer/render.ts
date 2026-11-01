@@ -217,10 +217,10 @@ function drawSpectrum(
   const colGap = Math.max(1.2, step * 0.24);
   const colW = Math.max(1.5, step - colGap);
 
-  const maxH = height * (isFooter ? 0.45 : 0.38);
+  const maxH = height * (isFooter ? 0.48 : 0.42);
   const startX = -fieldW / 2;
 
-  ctx.translate(0, isFooter ? height * 0.35 : height * 0.05);
+  ctx.translate(0, isFooter ? height * 0.35 : height * 0.08);
 
   const segH = 2.5;
   const segGap = 2;
@@ -231,16 +231,13 @@ function drawSpectrum(
     const v = engine.bands[i];
     const p = engine.peaks[i];
 
-    // Power curve for lively bounce
-    const colH = Math.max(segH, Math.pow(v, 0.84) * maxH);
-    const peakH = Math.pow(p, 0.84) * maxH;
+    // Responsive bouncy height
+    const colH = Math.max(segH, Math.pow(v, 0.88) * maxH);
+    const peakH = Math.pow(p, 0.88) * maxH;
     const x = startX + i * step;
 
-    // Vibrant spectrum: Warm bass (red/orange) -> Neon green/cyan -> Violet/magenta highs
-    const hue = 25 + u * 225 + engine.rms * 35;
-    const sat = 86;
-    const lit = 58 + v * 24;
-
+    // Use active theme palette
+    const baseCol = paletteColor(theme, u, v);
     const numSegs = Math.max(1, Math.floor(colH / segStep));
 
     for (let s = 0; s < numSegs; s++) {
@@ -248,43 +245,43 @@ function drawSpectrum(
       const tipRatio = numSegs > 1 ? s / (numSegs - 1) : 1;
       const alpha = 0.45 + tipRatio * 0.55;
 
+      // Glow near tip using theme accent
       if (s >= numSegs - 2) {
-        ctx.shadowBlur = 10 + v * 12;
-        ctx.shadowColor = `hsla(${hue}, 95%, 70%, 0.85)`;
+        ctx.shadowBlur = 10 + v * 14;
+        ctx.shadowColor = rgba(theme.high, 0.85);
       } else {
         ctx.shadowBlur = 0;
       }
 
-      ctx.fillStyle = `hsla(${hue}, ${sat}%, ${lit + tipRatio * 10}%, ${alpha})`;
+      // Blend from base color up to high color at tip
+      const segCol = lerpColor(baseCol, theme.high, tipRatio * 0.65);
+      ctx.fillStyle = rgba(segCol, alpha);
       ctx.fillRect(x, -(segY + segH), colW, segH);
 
       // Soft reflection below baseline
       if (!isFooter && s > 0) {
         ctx.shadowBlur = 0;
-        ctx.fillStyle = `hsla(${hue}, ${sat}%, ${lit}%, ${alpha * 0.25 * (1 - tipRatio * 0.5)})`;
+        ctx.fillStyle = rgba(segCol, alpha * 0.22 * (1 - tipRatio * 0.45));
         ctx.fillRect(x, segY, colW, segH);
       }
     }
     ctx.shadowBlur = 0;
 
-    // Floating Peak Cap
+    // Floating Peak Cap using theme accent
     if (peakH > segH + 2 && p > v + 0.015) {
       const peakSnapY = Math.floor(peakH / segStep) * segStep;
       ctx.shadowBlur = 12;
-      ctx.shadowColor = `hsla(${hue}, 95%, 75%, 0.95)`;
-      ctx.fillStyle = `hsla(${hue}, 95%, 90%, 1)`;
+      ctx.shadowColor = rgba(theme.high, 0.95);
+      ctx.fillStyle = rgba(theme.high, 1);
       ctx.fillRect(x, -(peakSnapY + segH), colW, segH);
       if (!isFooter) {
         ctx.shadowBlur = 0;
-        ctx.fillStyle = `hsla(${hue}, 80%, 75%, 0.28)`;
+        ctx.fillStyle = rgba(theme.high, 0.28);
         ctx.fillRect(x, peakSnapY, colW, segH);
       }
       ctx.shadowBlur = 0;
     }
   }
-
-  ctx.fillStyle = rgba(theme.mid, 0.28);
-  ctx.fillRect(-fieldW / 2, 0, fieldW, 1.2);
 }
 
 function drawOrbit(

@@ -359,6 +359,9 @@ export function AuraApp() {
         engine.play();
         setPlaying(true);
         setPanel("none");
+        if (meta.playlistId) {
+          setPlaylistDrawerOpen(true);
+        }
       } catch (err) {
         setError(
           err instanceof Error
@@ -403,6 +406,7 @@ export function AuraApp() {
       const hasExplicitPlaylist = Boolean(extractPlaylistId(currentYtUrl));
       const playlistIds = internal.getPlaylist?.() as string[] | null | undefined;
       if (hasExplicitPlaylist && Array.isArray(playlistIds) && playlistIds.length > 1) {
+        setPlaylistDrawerOpen(true);
         const currentQueue = useAuraStore.getState().queue;
         const currentPlaylistIdx = Number(internal.getPlaylistIndex?.() ?? 0);
         setQueueIndex(Math.max(0, currentPlaylistIdx));
@@ -489,6 +493,19 @@ export function AuraApp() {
       const state = useAuraStore.getState();
       const item = state.queue[idx];
       if (!item) return;
+
+      const internal = playerRef.current?.getInternalPlayer?.();
+      const currentPlaylist = internal?.getPlaylist?.();
+      if (Array.isArray(currentPlaylist) && currentPlaylist.length > 1 && typeof internal?.playVideoAt === "function") {
+        try {
+          internal.playVideoAt(idx);
+          setQueueIndex(idx);
+          setPlaying(true);
+          return;
+        } catch {
+          // Fall through
+        }
+      }
 
       setBusy(true);
       setError(null);
@@ -878,7 +895,7 @@ export function AuraApp() {
                           rel: 0,
                           modestbranding: 1,
                           disablekb: 1,
-                          ...(activePlaylistId && !activeVideoId
+                          ...(activePlaylistId
                             ? {
                               listType: "playlist",
                               list: activePlaylistId,
@@ -892,6 +909,21 @@ export function AuraApp() {
                       setBusy(false);
                       const internal = playerRef.current?.getInternalPlayer?.();
                       if (internal) {
+                        if (activePlaylistId) {
+                          try {
+                            const cur = internal.getPlaylist?.();
+                            if (!Array.isArray(cur) || cur.length === 0) {
+                              internal.cuePlaylist?.({
+                                list: activePlaylistId,
+                                listType: "playlist",
+                                index: 0,
+                              });
+                            }
+                            if (useAuraStore.getState().playing) {
+                              internal.playVideo?.();
+                            }
+                          } catch {}
+                        }
                         if (ytStreamFailed) {
                           try {
                             internal.unMute?.();
