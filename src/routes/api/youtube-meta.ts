@@ -2,15 +2,29 @@ import { createFileRoute } from "@tanstack/react-router";
 import { youtubedl } from "@/lib/yt-dlp";
 import { extractPlaylistId, extractVideoId, resolveYouTubeClientMeta } from "@/lib/youtube";
 
+const CORS_JSON_HEADERS: Record<string, string> = {
+  "Content-Type": "application/json",
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Accept",
+  "Access-Control-Allow-Private-Network": "true",
+};
+
 export const Route = createFileRoute("/api/youtube-meta")({
   server: {
     handlers: {
+      OPTIONS: async () => {
+        return new Response(null, { status: 204, headers: CORS_JSON_HEADERS });
+      },
       GET: async ({ request }) => {
         const url = new URL(request.url);
         const ytUrl = url.searchParams.get("url");
 
         if (!ytUrl) {
-          return new Response("Missing URL parameter", { status: 400 });
+          return new Response("Missing URL parameter", {
+            status: 400,
+            headers: CORS_JSON_HEADERS,
+          });
         }
 
         const listId = extractPlaylistId(ytUrl);
@@ -30,11 +44,14 @@ export const Route = createFileRoute("/api/youtube-meta")({
                 artist: meta.artist,
               }),
               {
-                headers: { "Content-Type": "application/json" },
+                headers: CORS_JSON_HEADERS,
               }
             );
           } catch (err: any) {
-            return new Response(String(err?.message || err), { status: 400 });
+            return new Response(String(err?.message || err), {
+              status: 400,
+              headers: CORS_JSON_HEADERS,
+            });
           }
         }
 
@@ -92,7 +109,7 @@ export const Route = createFileRoute("/api/youtube-meta")({
           };
 
           return new Response(JSON.stringify(result), {
-            headers: { "Content-Type": "application/json" },
+            headers: CORS_JSON_HEADERS,
           });
         } catch {
           // Graceful fallback to client-side oEmbed resolver
@@ -106,7 +123,7 @@ export const Route = createFileRoute("/api/youtube-meta")({
               artist: meta.artist,
             }),
             {
-              headers: { "Content-Type": "application/json" },
+              headers: CORS_JSON_HEADERS,
             }
           );
         }

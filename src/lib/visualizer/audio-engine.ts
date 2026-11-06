@@ -1,5 +1,5 @@
 import type { VizSource } from "./types";
-import { extractVideoId } from "../youtube";
+import { extractVideoId, getApiBaseUrl } from "../youtube";
 
 const FFT_SIZE = 2048;
 const BAND_COUNT = 96;
@@ -29,6 +29,7 @@ export class AudioEngine {
   private timeBytes: Uint8Array<ArrayBuffer> = new Uint8Array(0);
   private logIndex0 = new Float32Array(BAND_COUNT);
   private logIndex1 = new Float32Array(BAND_COUNT);
+  private prevRawBands = new Float32Array(BAND_COUNT);
   private input: GainNode | null = null;
   private master: GainNode | null = null;
   private mediaEl: HTMLVideoElement | null = null;
@@ -47,6 +48,8 @@ export class AudioEngine {
   private currentYtVideoId: string | null = null;
   private wantPlaying = false;
   private ytIframePlaying = false;
+  private lastYtSeconds = 0;
+  private lastYtUpdateMs = 0;
   private streamFallbackTimer: number | null = null;
   private onMeta: ((duration: number) => void) | null = null;
   private onTime: ((current: number, duration: number) => void) | null = null;
@@ -84,7 +87,7 @@ export class AudioEngine {
     this.onStreamStateChange = handlers.onStreamStateChange ?? null;
   }
 
-  async ensureContext() {
+  ensureContext() {
     if (!this.ctx) {
       const Ctx =
         window.AudioContext ||
@@ -92,9 +95,9 @@ export class AudioEngine {
       this.ctx = new Ctx({ latencyHint: "interactive" });
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = FFT_SIZE;
-      this.analyser.smoothingTimeConstant = 0.72;
-      this.analyser.minDecibels = -85;
-      this.analyser.maxDecibels = -10;
+      this.analyser.smoothingTimeConstant = 0.5;
+      this.analyser.minDecibels = -74;
+      this.analyser.maxDecibels = -12;
       this.freqBytes = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
       this.timeBytes = new Uint8Array(new ArrayBuffer(this.analyser.fftSize));
       this.input = this.ctx.createGain();
@@ -114,6 +117,29 @@ export class AudioEngine {
     return this.ctx;
   }
 
+  unlock() {
+    try {
+      const ctx = this.ensureContext();
+      if (ctx.state === "suspended") {
+        void ctx.resume().catch(() => {});
+      }
+      const el = this.ensureMediaElement();
+      if (el && this.source === "youtube" && this.wantPlaying && el.paused && el.src) {
+        void el.play().catch(() => {});
+      }
+    } catch {
+      // Ignore if AudioContext is unavailable
+    }
+  }
+
+  private getExpectedYtTime(): number {
+    if (!this.ytIframePlaying || this.lastYtUpdateMs <= 0) {
+      return this.lastYtSeconds;
+    }
+    const elapsed = Math.max(0, (performance.now() - this.lastYtUpdateMs) / 1000);
+    return this.lastYtSeconds + Math.min(1.0, elapsed);
+  }
+
   private clearStreamFallbackTimer() {
     if (this.streamFallbackTimer !== null) {
       window.clearTimeout(this.streamFallbackTimer);
@@ -131,6 +157,13 @@ export class AudioEngine {
       el.addEventListener("loadedmetadata", () => {
         if (this.source === "file" && el.duration && Number.isFinite(el.duration)) {
           this.onMeta?.(el.duration);
+        } else if (this.source === "youtube") {
+          const target = this.getExpectedYtTime();
+          if (target > 0.15) {
+            try {
+              el.currentTime = target;
+            } catch {}
+          }
         }
       });
       el.addEventListener("loadeddata", () => {
@@ -138,7 +171,16 @@ export class AudioEngine {
           this.clearStreamFallbackTimer();
           this.ytStreamActive = true;
           this.ytStreamFailed = false;
-          if (this.wantPlaying && this.ytIframePlaying && el.paused) {
+          if (this.ctx?.state === "suspended") {
+            void this.ctx.resume().catch(() => {});
+          }
+          const target = this.getExpectedYtTime();
+          if (target > 0.15 && Math.abs(el.currentTime - target) > 0.2) {
+            try {
+              el.currentTime = target;
+            } catch {}
+          }
+          if (this.wantPlaying && el.paused) {
             void el.play().catch(() => {});
           }
         }
@@ -149,7 +191,16 @@ export class AudioEngine {
           this.ytStreamActive = true;
           this.ytStreamFailed = false;
           this.onStreamStateChange?.(true);
-          if (this.wantPlaying && this.ytIframePlaying && el.paused) {
+          if (this.ctx?.state === "suspended") {
+            void this.ctx.resume().catch(() => {});
+          }
+          const target = this.getExpectedYtTime();
+          if (target > 0.15 && Math.abs(el.currentTime - target) > 0.2) {
+            try {
+              el.currentTime = target;
+            } catch {}
+          }
+          if (this.wantPlaying && el.paused) {
             void el.play().catch(() => {});
           }
         }
@@ -160,6 +211,9 @@ export class AudioEngine {
           this.ytStreamActive = true;
           this.ytStreamFailed = false;
           this.onStreamStateChange?.(true);
+          if (this.ctx?.state === "suspended") {
+            void this.ctx.resume().catch(() => {});
+          }
         }
       });
       el.addEventListener("timeupdate", () => {
@@ -239,8 +293,8 @@ export class AudioEngine {
     this.source = "file";
   }
 
-  async loadYoutube(ytUrl: string): Promise<void> {
-    await this.ensureContext();
+  loadYoutube(ytUrl: string): void {
+    this.ensureContext();
     if (!this.ctx || !this.input || !this.master) {
       throw new Error("Audio is not available.");
     }
@@ -258,7 +312,7 @@ export class AudioEngine {
       this.reconnectMaster();
       this.master.gain.setValueAtTime(0, this.ctx.currentTime);
       this.mediaSource?.connect(this.input);
-      if (this.wantPlaying && this.ytIframePlaying && this.mediaEl.paused && this.mediaEl.readyState >= 2) {
+      if (this.wantPlaying && this.mediaEl.paused) {
         void this.mediaEl.play().catch(() => {});
       }
       return;
@@ -270,8 +324,11 @@ export class AudioEngine {
     this.source = "youtube";
     this.currentYtVideoId = cacheKey;
     this.wantPlaying = true;
+    this.lastYtSeconds = 0;
+    this.lastYtUpdateMs = 0;
     this.bands.fill(0);
     this.peaks.fill(0);
+    this.prevRawBands.fill(0);
     this.bass = 0;
     this.mids = 0;
     this.treble = 0;
@@ -288,18 +345,6 @@ export class AudioEngine {
     this.ytTrackHash = Math.abs(hash) || 128;
     this.ytBpm = 112 + (this.ytTrackHash % 25);
     this.ytStreamActive = false;
-
-    const isStaticHost =
-      typeof window !== "undefined" &&
-      (window.location.hostname.endsWith(".web.app") ||
-        window.location.hostname.endsWith(".firebaseapp.com"));
-
-    if (isStaticHost) {
-      this.ytStreamFailed = true;
-      this.onStreamStateChange?.(false);
-      return;
-    }
-
     this.ytStreamFailed = false;
 
     const el = this.ensureMediaElement();
@@ -308,21 +353,26 @@ export class AudioEngine {
         URL.revokeObjectURL(this.objectUrl);
         this.objectUrl = null;
       }
-      el.pause();
-      el.src = `/api/youtube-stream?url=${encodeURIComponent(cleanUrl)}`;
-      el.load();
+      const apiBase = getApiBaseUrl();
+      el.playbackRate = 1.0;
+      el.src = `${apiBase}/api/youtube-stream?url=${encodeURIComponent(cleanUrl)}`;
       this.mediaSource?.connect(this.input);
+      void el.play().catch(() => {});
       this.streamFallbackTimer = window.setTimeout(() => {
         this.streamFallbackTimer = null;
         if (this.source === "youtube" && !this.ytStreamActive && (!this.mediaEl || this.mediaEl.readyState < 2)) {
           this.ytStreamFailed = true;
         }
-      }, 4500);
+      }, 12000);
     }
   }
 
   setYoutubeIframePlaying(playing: boolean, currentSeconds?: number) {
     this.ytIframePlaying = playing;
+    if (typeof currentSeconds === "number" && currentSeconds >= 0) {
+      this.lastYtSeconds = currentSeconds;
+      this.lastYtUpdateMs = performance.now();
+    }
     if (this.source !== "youtube" || !this.mediaEl) return;
     if (!playing) {
       if (!this.mediaEl.paused) {
@@ -330,28 +380,30 @@ export class AudioEngine {
       }
       return;
     }
+    if (this.ctx?.state === "suspended") {
+      void this.ctx.resume().catch(() => {});
+    }
     if (this.ytStreamFailed && this.mediaEl.readyState < 2) return;
     if (
       typeof currentSeconds === "number" &&
-      Number.isFinite(this.mediaEl.duration) &&
-      this.mediaEl.duration > 0 &&
-      Math.abs(this.mediaEl.currentTime - currentSeconds) > 0.35
+      this.mediaEl.readyState >= 1 &&
+      Math.abs(this.mediaEl.currentTime - currentSeconds) > 0.22
     ) {
       try {
-        this.mediaEl.currentTime = Math.min(currentSeconds, this.mediaEl.duration);
+        this.mediaEl.currentTime = Math.max(0, currentSeconds);
+        this.mediaEl.playbackRate = 1.0;
       } catch {
         // Ignore seek error while buffering
       }
     }
-    if (this.wantPlaying && this.mediaEl.paused && this.mediaEl.readyState >= 2) {
-      if (this.ctx?.state === "suspended") {
-        void this.ctx.resume();
-      }
+    if (this.wantPlaying && this.mediaEl.paused && this.mediaEl.src) {
       void this.mediaEl.play().catch(() => {});
     }
   }
 
   syncYoutubeClock(seconds: number, isPlaying: boolean) {
+    this.lastYtSeconds = seconds;
+    this.lastYtUpdateMs = performance.now();
     if (this.source !== "youtube" || !this.mediaEl || this.ytStreamFailed) return;
     if (!isPlaying || !this.ytIframePlaying) {
       if (!this.mediaEl.paused) {
@@ -359,18 +411,29 @@ export class AudioEngine {
       }
       return;
     }
-    if (this.mediaEl.paused && this.mediaEl.readyState >= 2) {
+    if (this.ctx?.state === "suspended") {
+      void this.ctx.resume().catch(() => {});
+    }
+    if (this.mediaEl.paused && this.mediaEl.readyState >= 1) {
       void this.mediaEl.play().catch(() => {});
     }
-    if (
-      Number.isFinite(this.mediaEl.duration) &&
-      this.mediaEl.duration > 0 &&
-      Math.abs(this.mediaEl.currentTime - seconds) > 0.45
-    ) {
-      try {
-        this.mediaEl.currentTime = Math.min(seconds, this.mediaEl.duration);
-      } catch {
-        // Ignore seek error while buffering
+    if (this.mediaEl.readyState >= 2) {
+      const drift = this.mediaEl.currentTime - seconds;
+      if (Math.abs(drift) > 0.22) {
+        try {
+          this.mediaEl.currentTime = Math.max(0, seconds);
+          this.mediaEl.playbackRate = 1.0;
+        } catch {
+          // Ignore seek error while buffering
+        }
+      } else if (Math.abs(drift) > 0.025) {
+        try {
+          this.mediaEl.playbackRate = Math.max(0.92, Math.min(1.08, 1 - drift * 0.65));
+        } catch {}
+      } else if (this.mediaEl.playbackRate !== 1.0) {
+        try {
+          this.mediaEl.playbackRate = 1.0;
+        } catch {}
       }
     }
   }
@@ -574,7 +637,17 @@ export class AudioEngine {
     }
 
     if (this.source === "youtube") {
-      if (!isPlaying || !this.ytIframePlaying || volume <= 0.001) {
+      if (!isPlaying || volume <= 0.001) {
+        this.fillIdle(clock);
+        this.decayPeaks(dt);
+        return;
+      }
+      if (!this.ytIframePlaying && !this.hasTabAudio) {
+        if (this.mediaEl && !this.mediaEl.paused && this.mediaEl.currentTime > 0.08) {
+          try {
+            this.mediaEl.currentTime = 0;
+          } catch {}
+        }
         this.fillIdle(clock);
         this.decayPeaks(dt);
         return;
@@ -597,22 +670,45 @@ export class AudioEngine {
     let treble = 0;
     let energy = 0;
 
-    const smooth = 1 - Math.exp(-dt * 12.0);
-    const peakFall = Math.exp(-dt * 2.2);
+    const attackSmooth = 1 - Math.exp(-dt * 42.0);
+    const releaseSmooth = 1 - Math.exp(-dt * 14.5);
+    const metaSmooth = 1 - Math.exp(-dt * 18.0);
+    const peakFall = Math.exp(-dt * 2.0);
 
     for (let i = 0; i < BAND_COUNT; i++) {
-      const i0 = this.logIndex0[i] | 0;
-      const i1 = Math.max(i0 + 1, this.logIndex1[i] | 0);
-      let sum = 0;
-      let count = 0;
-      for (let j = i0; j < i1 && j < n; j++) {
-        sum += this.freqBytes[j];
-        count++;
+      const f0 = this.logIndex0[i];
+      const f1 = this.logIndex1[i];
+      let avg = 0;
+      if (f1 - f0 < 1.5) {
+        const idx = Math.min(n - 1, Math.max(0, Math.floor(f0)));
+        const nextIdx = Math.min(n - 1, idx + 1);
+        const frac = f0 - idx;
+        avg = this.freqBytes[idx] * (1 - frac) + this.freqBytes[nextIdx] * frac;
+      } else {
+        const i0 = Math.max(0, Math.floor(f0));
+        const i1 = Math.min(n, Math.max(i0 + 1, Math.ceil(f1)));
+        let sum = 0;
+        let count = 0;
+        for (let j = i0; j < i1; j++) {
+          sum += this.freqBytes[j];
+          count++;
+        }
+        avg = sum / Math.max(1, count);
       }
-      const raw = Math.min(1, (sum / Math.max(1, count) / 255) * sensitivity);
-      const bassBoost = i < 8 ? 1.08 : i < 24 ? 1.04 : 1.0;
-      const shaped = Math.min(1, Math.pow(raw, 0.82) * 1.08 * bassBoost);
-      this.bands[i] += (shaped - this.bands[i]) * smooth;
+
+      const norm = Math.max(0, Math.min(1, avg / 255));
+      const flux = Math.max(0, norm - this.prevRawBands[i]);
+      this.prevRawBands[i] = norm * 0.65 + this.prevRawBands[i] * 0.35;
+
+      const curved = Math.pow(norm, 1.35);
+      const bassBoost = i < 10 ? 1.15 : i < 28 ? 1.06 : 1.0;
+      const shaped = Math.min(
+        1,
+        (curved * 0.92 + flux * 1.35) * sensitivity * bassBoost
+      );
+
+      const rate = shaped > this.bands[i] ? attackSmooth : releaseSmooth;
+      this.bands[i] += (shaped - this.bands[i]) * rate;
       if (this.bands[i] > this.peaks[i]) this.peaks[i] = this.bands[i];
       else this.peaks[i] *= peakFall;
       energy += this.bands[i];
@@ -621,10 +717,10 @@ export class AudioEngine {
       else treble += this.bands[i];
     }
 
-    this.bass += (bass / 12 - this.bass) * smooth;
-    this.mids += (mids / 40 - this.mids) * smooth;
-    this.treble += (treble / Math.max(1, BAND_COUNT - 52) - this.treble) * smooth;
-    this.rms += (energy / BAND_COUNT - this.rms) * smooth;
+    this.bass += (bass / 12 - this.bass) * metaSmooth;
+    this.mids += (mids / 40 - this.mids) * metaSmooth;
+    this.treble += (treble / Math.max(1, BAND_COUNT - 52) - this.treble) * metaSmooth;
+    this.rms += (energy / BAND_COUNT - this.rms) * metaSmooth;
 
     const step = Math.max(1, Math.floor(this.timeBytes.length / WAVE_COUNT));
     const waveSmooth = 1 - Math.exp(-dt * 24);
@@ -899,18 +995,31 @@ export class AudioEngine {
       const t1 = (i + 1) / BAND_COUNT;
       const f0 = MIN_HZ * Math.pow(MAX_HZ / MIN_HZ, t0);
       const f1 = MIN_HZ * Math.pow(MAX_HZ / MIN_HZ, t1);
-      this.logIndex0[i] = Math.max(0, Math.floor((f0 / nyquist) * bins));
-      this.logIndex1[i] = Math.min(bins, Math.floor((f1 / nyquist) * bins));
+      this.logIndex0[i] = Math.max(1, (f0 / nyquist) * bins);
+      this.logIndex1[i] = Math.min(bins, (f1 / nyquist) * bins);
     }
   }
 
   private bindVisibility() {
     const resume = () => {
       if (this.ctx && this.ctx.state === "suspended" && this.source !== "idle") {
-        void this.ctx.resume();
+        void this.ctx.resume().catch(() => {});
+      }
+      if (
+        this.source === "youtube" &&
+        this.wantPlaying &&
+        this.mediaEl &&
+        this.mediaEl.paused &&
+        this.mediaEl.src &&
+        !this.ytStreamFailed
+      ) {
+        void this.mediaEl.play().catch(() => {});
       }
     };
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("focus", resume);
+    window.addEventListener("pointerdown", resume, { capture: true, passive: true });
+    window.addEventListener("click", resume, { capture: true, passive: true });
+    window.addEventListener("keydown", resume, { capture: true, passive: true });
   }
 }

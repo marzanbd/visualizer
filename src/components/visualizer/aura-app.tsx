@@ -16,6 +16,7 @@ import {
   extractPlaylistId,
   extractVideoId,
   fetchVideoMetaById,
+  getApiBaseUrl,
   getThumbnailForVideoId,
   isValidYouTubeUrl,
   prewarmYouTubeStream,
@@ -27,11 +28,6 @@ import ReactPlayer from "react-player/youtube";
 const Player = (ReactPlayer as any).default
   ? (ReactPlayer as any).default
   : (ReactPlayer as any);
-
-const isStaticHostingEnv = () =>
-  typeof window !== "undefined" &&
-  (window.location.hostname.endsWith(".web.app") ||
-    window.location.hostname.endsWith(".firebaseapp.com"));
 
 export function AuraApp() {
   const [engine] = useState(() => new AudioEngine());
@@ -329,6 +325,7 @@ export function AuraApp() {
         return;
       }
 
+      engine.unlock();
       setBusy(true);
       setError(null);
       markTransitioning(4000);
@@ -356,11 +353,11 @@ export function AuraApp() {
         setSource("youtube");
         setPlaying(true);
         setPanel("none");
-        void engine.loadYoutube(fastUrl);
+        engine.loadYoutube(fastUrl);
         engine.setVolume(useAuraStore.getState().volume);
         engine.play();
       } else if (immediateVid) {
-        void engine.loadYoutube(`https://www.youtube.com/watch?v=${immediateVid}`);
+        engine.loadYoutube(`https://www.youtube.com/watch?v=${immediateVid}`);
       }
 
       try {
@@ -374,13 +371,16 @@ export function AuraApp() {
         setYtPlaylistId(meta.playlistId);
 
         if (
-          !isStaticHostingEnv() &&
           meta.playlistId &&
           linkMode !== "single" &&
           !meta.playlistId.startsWith("RD")
         ) {
           try {
-            const res = await fetch(`/api/youtube-meta?url=${encodeURIComponent(url)}`);
+            const apiBase = getApiBaseUrl();
+            const res = await fetch(
+              `${apiBase}/api/youtube-meta?url=${encodeURIComponent(url)}`,
+              { signal: AbortSignal.timeout(4500) }
+            );
             const contentType = res.headers.get("content-type") || "";
             if (res.ok && contentType.includes("application/json")) {
               const info = await res.json();
@@ -435,7 +435,7 @@ export function AuraApp() {
           setPlaylistHintKey((k) => k + 1);
         }
 
-        await engine.loadYoutube(targetUrl);
+        engine.loadYoutube(targetUrl);
         engine.setVolume(useAuraStore.getState().volume);
         engine.play();
 
@@ -668,6 +668,7 @@ export function AuraApp() {
 
   const playQueueTrack = useCallback(
     async (idx: number) => {
+      engine.unlock();
       const state = useAuraStore.getState();
       const item = state.queue[idx];
       if (!item) return;
@@ -693,6 +694,9 @@ export function AuraApp() {
       setSource("youtube");
       setPlaying(true);
       engine.setYoutubeIframePlaying(false);
+      engine.loadYoutube(item.url);
+      engine.setVolume(state.volume);
+      engine.play();
 
       const internal = playerRef.current?.getInternalPlayer?.();
       if (internal) {
@@ -730,26 +734,17 @@ export function AuraApp() {
         setYtState(currentMode, item.url);
       }
 
-      try {
-        await engine.loadYoutube(item.url);
-        engine.setVolume(useAuraStore.getState().volume);
-        engine.play();
-        const curInternal = playerRef.current?.getInternalPlayer?.();
-        if (curInternal) {
-          try {
-            const pState = curInternal.getPlayerState?.();
-            if (pState === 1) {
-              setBusy(false);
-              engine.setYoutubeIframePlaying(true, Number(curInternal.getCurrentTime?.() || 0));
-            } else if (pState === 2 || pState === 5) {
-              curInternal.playVideo?.();
-            }
-          } catch {}
-        }
-      } catch (err) {
-        clearTransitioning();
-        setBusy(false);
-        setError(err instanceof Error ? err.message : String(err));
+      const curInternal = playerRef.current?.getInternalPlayer?.();
+      if (curInternal) {
+        try {
+          const pState = curInternal.getPlayerState?.();
+          if (pState === 1) {
+            setBusy(false);
+            engine.setYoutubeIframePlaying(true, Number(curInternal.getCurrentTime?.() || 0));
+          } else if (pState === 2 || pState === 5) {
+            curInternal.playVideo?.();
+          }
+        } catch {}
       }
     },
     [
@@ -840,6 +835,7 @@ export function AuraApp() {
 
   const onPlayPause = useCallback(() => {
     if (source === "idle") return;
+    engine.unlock();
 
     const internal = playerRef.current?.getInternalPlayer?.();
     if (playing) {

@@ -234,19 +234,25 @@ export async function resolveYouTubeClientMeta(
 
 const prewarmedVideoIds = new Set<string>();
 
-export function prewarmYouTubeStream(url: string) {
-  if (typeof window === "undefined") return;
+export function getApiBaseUrl(): string {
+  if (typeof window === "undefined") return "";
   if (
     window.location.hostname.endsWith(".web.app") ||
     window.location.hostname.endsWith(".firebaseapp.com")
   ) {
-    return;
+    return "http://localhost:8080";
   }
+  return "";
+}
+
+export function prewarmYouTubeStream(url: string) {
+  if (typeof window === "undefined") return;
   const vid = extractVideoId(url);
   if (!vid || prewarmedVideoIds.has(vid)) return;
   prewarmedVideoIds.add(vid);
   const cleanUrl = `https://www.youtube.com/watch?v=${vid}`;
-  void fetch(`/api/youtube-stream?prewarm=1&url=${encodeURIComponent(cleanUrl)}`).catch(() => {
+  const base = getApiBaseUrl();
+  void fetch(`${base}/api/youtube-stream?prewarm=1&url=${encodeURIComponent(cleanUrl)}`).catch(() => {
     prewarmedVideoIds.delete(vid);
   });
 }
