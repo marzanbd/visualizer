@@ -580,7 +580,7 @@ export function AuraApp() {
 
   const hydratePlaylistQueueMeta = useCallback((videoIds: string[]) => {
     let cursor = 0;
-    const concurrency = 5;
+    const concurrency = 2;
 
     const worker = async () => {
       while (cursor < videoIds.length) {
@@ -590,24 +590,30 @@ export function AuraApp() {
         try {
           const m = await fetchVideoMetaById(vid);
           const latest = useAuraStore.getState().queue;
-          if (!latest[idx] || latest[idx].id !== vid) return;
+          const itemIdx = latest.findIndex((it) => it.id === vid);
+          if (itemIdx === -1) continue;
+
           if (
-            latest[idx].title === m.title &&
-            latest[idx].artist === m.artist &&
-            latest[idx].thumbnail === m.thumbnail
+            latest[itemIdx].title === m.title &&
+            latest[itemIdx].artist === m.artist &&
+            latest[itemIdx].thumbnail === m.thumbnail
           ) {
             continue;
           }
-          const updated = [...latest];
-          updated[idx] = {
-            ...updated[idx],
-            title: m.title,
-            artist: m.artist,
-            thumbnail: m.thumbnail || updated[idx].thumbnail,
-          };
-          useAuraStore.getState().setQueue(updated);
+          const updated = [...useAuraStore.getState().queue];
+          if (updated[itemIdx]) {
+            updated[itemIdx] = {
+              ...updated[itemIdx],
+              title: m.title && m.title !== "YouTube Audio" ? m.title : updated[itemIdx].title,
+              artist: m.artist && m.artist !== "YouTube" ? m.artist : updated[itemIdx].artist,
+              thumbnail: m.thumbnail || updated[itemIdx].thumbnail,
+            };
+            useAuraStore.getState().setQueue(updated);
+          }
+          // Pacing delay to avoid rate limiting
+          await new Promise((r) => setTimeout(r, 40));
         } catch {
-          // Ignore individual metadata fetch error
+          // Ignore individual metadata fetch error and continue to next item
         }
       }
     };

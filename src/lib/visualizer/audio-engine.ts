@@ -637,8 +637,17 @@ export class AudioEngine {
     }
 
     if (this.source === "youtube") {
-      if (!isPlaying || volume <= 0.001 || !this.ytIframePlaying || rawSignalSum < 16) {
+      // While paused, muted, or still loading/buffering at the start (0:00):
+      // Keep visualizer completely silent/flat at 0! Zero fake random bouncing!
+      if (!isPlaying || volume <= 0.001 || !this.ytIframePlaying || _mediaTime <= 0.08) {
         this.decayToZero(dt);
+        return;
+      }
+
+      // If hardware AnalyserNode has signal (e.g. localhost or tab audio): fall through to real FFT!
+      // If static Firebase hosting (rawSignalSum < 16): dynamically animate synced to the song's played seconds!
+      if (rawSignalSum < 16) {
+        this.fillYouTubeReactive(dt, sensitivity, _mediaTime, volume);
         return;
       }
     }

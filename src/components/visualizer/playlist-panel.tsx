@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ArrowDown, AudioLines, ListMusic, Music2, ChevronDown, ChevronUp, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuraStore } from "@/lib/visualizer/store";
@@ -41,6 +41,15 @@ export function PlaylistPanel({
     }
   }, [collapsed]);
 
+  const activeTrackRef = useRef<HTMLButtonElement | null>(null);
+
+  // Automatically scroll the currently playing track into view when drawer opens or track changes
+  useEffect(() => {
+    if (!collapsed && activeTrackRef.current) {
+      activeTrackRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [queueIndex, collapsed]);
+
   const togglePlaylist = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     if (!hintDismissed) {
@@ -67,8 +76,8 @@ export function PlaylistPanel({
   return (
     <div
       className={cn(
-        "absolute inset-x-0 bottom-0 z-40 flex w-full flex-col bg-bg/90 backdrop-blur-2xl border-t border-white/15 shadow-[0_-15px_50px_rgba(0,0,0,0.8)] transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
-        "h-[48%] max-h-[48%]",
+        "absolute inset-x-0 bottom-0 z-40 flex w-full flex-col bg-bg/95 backdrop-blur-2xl border-t border-white/15 shadow-[0_-15px_50px_rgba(0,0,0,0.8)] transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
+        "h-[62%] max-h-[70%]",
         collapsed ? "translate-y-[calc(100%-4rem)]" : "translate-y-0"
       )}
     >
@@ -161,7 +170,7 @@ export function PlaylistPanel({
       </div>
 
       {/* Track List (Drawer Content) */}
-      <div className="relative z-10 flex-1 overflow-y-auto py-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+      <div className="relative z-10 flex-1 overflow-y-auto py-2 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.25)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/20 hover:[&::-webkit-scrollbar-thumb]:bg-white/40 px-1">
         {queue.length <= 1 && (
           <div className="flex flex-col items-center justify-center py-10 gap-3 text-muted">
             <div className="size-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
@@ -175,6 +184,7 @@ export function PlaylistPanel({
           return (
             <button
               key={idx}
+              ref={isActive ? activeTrackRef : undefined}
               type="button"
               onClick={() => onPlayQueueItem(idx)}
               className={cn(
