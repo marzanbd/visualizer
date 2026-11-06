@@ -10,6 +10,7 @@ import { PlayerPanel } from "./player-panel";
 import { SearchModal } from "./search-modal";
 import { StartOverlay } from "./start-overlay";
 import { PlaylistPanel } from "./playlist-panel";
+import { PermissionModal } from "./permission-modal";
 import { cn } from "@/lib/utils";
 import { THEMES, themeById } from "@/lib/visualizer/themes";
 import {
@@ -33,6 +34,8 @@ const Player = (ReactPlayer as any).default
 export function AuraApp() {
   const [engine] = useState(() => new AudioEngine());
   const [searchOpen, setSearchOpen] = useState(false);
+  const [permissionModalOpen, setPermissionModalOpen] = useState(false);
+  const pendingUrlRef = useRef<{ url: string; linkMode: "auto" | "single" | "playlist" } | null>(null);
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1024 : true
@@ -354,7 +357,8 @@ export function AuraApp() {
 
       // Mount <Player> synchronously inside the user gesture for ALL YouTube links
       // so browser autoplay policy never blocks unmuted audio on Firebase Hosting or localhost.
-      const preferredMode = useAuraStore.getState().ytMode || "music";
+      const isMusicLink = url.includes("music.youtube.com");
+      const preferredMode = useAuraStore.getState().ytMode || (isMusicLink ? "music" : "video");
       const immediateUrl = immediateVid
         ? immediateList
           ? `https://www.youtube.com/watch?v=${immediateVid}&list=${immediateList}`
@@ -505,6 +509,47 @@ export function AuraApp() {
       syncIframeVolume,
     ]
   );
+
+  const handleRequestYoutube = useCallback(
+    (url: string, linkMode: "auto" | "single" | "playlist" = "auto") => {
+      if (!isValidYouTubeUrl(url)) {
+        setError(
+          "Invalid link. Please paste a valid YouTube or YouTube Music URL (e.g. youtube.com/watch?v=… or youtu.be/…)."
+        );
+        return;
+      }
+      if (engine.hasTabAudio) {
+        void loadYoutube(url, linkMode);
+      } else {
+        pendingUrlRef.current = { url, linkMode };
+        setPermissionModalOpen(true);
+      }
+    },
+    [engine, loadYoutube, setError]
+  );
+
+  const handleAcceptAudioPermission = useCallback(async () => {
+    engine.unlock();
+    try {
+      await engine.startTabAudioCapture();
+    } catch {
+      // User cancelled tab audio or browser prompt failed; proceed to direct play
+    }
+    if (pendingUrlRef.current) {
+      const { url, linkMode } = pendingUrlRef.current;
+      pendingUrlRef.current = null;
+      void loadYoutube(url, linkMode);
+    }
+  }, [engine, loadYoutube]);
+
+  const handleDirectPlay = useCallback(() => {
+    engine.unlock();
+    if (pendingUrlRef.current) {
+      const { url, linkMode } = pendingUrlRef.current;
+      pendingUrlRef.current = null;
+      void loadYoutube(url, linkMode);
+    }
+  }, [engine, loadYoutube]);
 
   const hydratePlaylistQueueMeta = useCallback((videoIds: string[]) => {
     let cursor = 0;
@@ -1130,7 +1175,7 @@ export function AuraApp() {
             onMic={startMic}
             onUpload={onUpload}
             onDemo={startDemo}
-            onYoutube={loadYoutube}
+            onYoutube={handleRequestYoutube}
           />
         </div>
       ) : (
@@ -1431,10 +1476,17 @@ export function AuraApp() {
       <SearchModal
         isOpen={searchOpen}
         onClose={() => setSearchOpen(false)}
-        onPlay={loadYoutube}
+        onPlay={handleRequestYoutube}
         onUpload={onUpload}
         onMic={startMic}
         onDemo={startDemo}
+      />
+
+      <PermissionModal
+        isOpen={permissionModalOpen}
+        onClose={() => setPermissionModalOpen(false)}
+        onAcceptAudio={handleAcceptAudioPermission}
+        onDirectPlay={handleDirectPlay}
       />
 
       <input
