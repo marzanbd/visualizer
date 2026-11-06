@@ -92,6 +92,8 @@ export function PlayerPanel({
   const ytUrl = useAuraStore((s) => s.ytUrl);
   const fullscreen = useAuraStore((s) => s.fullscreen);
   const tabAudioActive = useAuraStore((s) => s.tabAudioActive);
+  const realAudioActive = useAuraStore((s) => s.realAudioActive);
+  const isRealAudio = tabAudioActive || realAudioActive || Boolean(engine.ytStreamActive);
 
   const canTransport = source !== "idle";
   const hasTimeline = source === "file" || source === "youtube";
@@ -382,23 +384,23 @@ export function PlayerPanel({
             {source === "youtube" && onToggleTabAudio && (
               <Tip
                 label={
-                  tabAudioActive
-                    ? "Direct Tab Audio FFT Active (Bit-exact hardware spectrum)"
-                    : "Tip: Click to enable 100% Real Hardware FFT Spectrum for this tab"
+                  isRealAudio
+                    ? "Direct 100% Real Hardware Audio Active (Bit-Exact FFT Spectrum)"
+                    : "Click to sync 100% real hardware audio frequencies for this tab"
                 }
               >
                 <button
                   type="button"
                   onClick={onToggleTabAudio}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-mono transition-all",
-                    tabAudioActive
+                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-all shadow-sm",
+                    isRealAudio
                       ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.3)]"
-                      : "border-white/15 bg-white/10 text-fg/80 hover:bg-white/20 hover:text-fg"
+                      : "border-accent/40 bg-accent/15 text-accent hover:bg-accent/25 hover:text-white hover:scale-105 active:scale-95 animate-pulse"
                   )}
                 >
-                  <Waves className={cn("size-3", tabAudioActive ? "text-emerald-300 animate-pulse" : "text-accent")} />
-                  <span>{tabAudioActive ? "Real Hardware FFT" : "HD Sound Sync"}</span>
+                  <Waves className={cn("size-3.5", isRealAudio ? "text-emerald-300 animate-pulse" : "text-accent")} />
+                  <span>{isRealAudio ? "Real Audio (100% Synced)" : "⚡ Sync Real Audio"}</span>
                 </button>
               </Tip>
             )}

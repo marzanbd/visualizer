@@ -33,6 +33,9 @@ const Player = (ReactPlayer as any).default
 
 export function AuraApp() {
   const [engine] = useState(() => new AudioEngine());
+  useEffect(() => {
+    (window as any).__aura_engine = engine;
+  }, [engine]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [permissionModalOpen, setPermissionModalOpen] = useState(false);
   const pendingUrlRef = useRef<{ url: string; linkMode: "auto" | "single" | "playlist" } | null>(null);
@@ -67,6 +70,8 @@ export function AuraApp() {
   const ytMode = useAuraStore((s) => s.ytMode);
   const ytUrl = useAuraStore((s) => s.ytUrl);
   const ytPlaylistId = useAuraStore((s) => s.ytPlaylistId);
+  const tabAudioActive = useAuraStore((s) => s.tabAudioActive);
+  const realAudioActive = useAuraStore((s) => s.realAudioActive);
   const setYtState = useAuraStore((s) => s.setYtState);
   const setYtPlaylistId = useAuraStore((s) => s.setYtPlaylistId);
   const setFileMeta = useAuraStore((s) => s.setFileMeta);
@@ -171,6 +176,10 @@ export function AuraApp() {
       },
       onTabAudioChange: (active) => {
         setTabAudioActive(active);
+        useAuraStore.getState().setRealAudioActive(active || Boolean(engine.ytStreamActive));
+      },
+      onStreamStateChange: (active) => {
+        useAuraStore.getState().setRealAudioActive(active || Boolean(useAuraStore.getState().tabAudioActive));
       },
     });
     return () => {
@@ -1054,6 +1063,14 @@ export function AuraApp() {
   }
   const cleanIframeUrl = lockedIframeUrlRef.current.url;
 
+  const isRealAudioSignal =
+    source === "file" ||
+    source === "mic" ||
+    source === "demo" ||
+    tabAudioActive ||
+    realAudioActive ||
+    Boolean(engine.ytStreamActive);
+
   const renderVisualizerNode = (isFooter: boolean) => (
     <div
       className={cn(
@@ -1064,9 +1081,23 @@ export function AuraApp() {
       {/* Top Status Pill */}
       {!isFooter && (
         <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-6 pt-5">
-          <div className="flex items-center rounded-full border border-white/10 bg-black/35 px-3 py-1 backdrop-blur-md">
-            <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-fg/80">
-              {playing ? "Live Spectrum" : "Standby"}
+          <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/40 px-3.5 py-1 backdrop-blur-md">
+            <span
+              className={cn(
+                "size-2 rounded-full",
+                !playing
+                  ? "bg-white/40"
+                  : isRealAudioSignal
+                    ? "bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]"
+                    : "bg-amber-400 animate-pulse shadow-[0_0_8px_rgba(251,191,36,0.8)]"
+              )}
+            />
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-fg/90">
+              {!playing
+                ? "Standby"
+                : isRealAudioSignal
+                  ? "Real Audio FFT (100% Synced)"
+                  : "Synthetic Beat (Click HD Sync for Real Audio)"}
             </span>
           </div>
 

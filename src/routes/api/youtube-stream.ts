@@ -30,17 +30,15 @@ async function resolveDirectStreamUrl(ytUrl: string): Promise<string> {
       try {
         directUrl = await youtubedl(cleanUrl, {
           getUrl: true,
-          format: "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/18/best",
+          format: "bestaudio[ext=m4a]/bestaudio/18/best",
           noWarnings: true,
           noCheckCertificates: true,
           noPlaylist: true,
-          extractorArgs:
-            "youtube:player_client=android_vr;player_skip=webpage,configs,initial_data",
         });
       } catch {
         directUrl = await youtubedl(cleanUrl, {
           getUrl: true,
-          format: "bestaudio[ext=m4a]/bestaudio/18/best",
+          format: "bestaudio/18/best",
           noWarnings: true,
           noCheckCertificates: true,
           noPlaylist: true,
