@@ -1,5 +1,5 @@
 import type { VizSource } from "./types";
-import { extractVideoId, getApiBaseUrl } from "../youtube";
+import { extractVideoId, getApiBaseUrl, isStaticHostingEnv } from "../youtube";
 
 const FFT_SIZE = 2048;
 const BAND_COUNT = 96;
@@ -336,6 +336,7 @@ export class AudioEngine {
 
     // Silence master speaker output for YouTube so the YouTube IFrame is the single audible source
     // while AnalyserNode (before master) still receives 100% of any FFT stream or tab audio.
+    this.master.gain.value = 0;
     this.master.gain.setValueAtTime(0, this.ctx.currentTime);
 
     let hash = 0;
@@ -345,26 +346,56 @@ export class AudioEngine {
     this.ytTrackHash = Math.abs(hash) || 128;
     this.ytBpm = 112 + (this.ytTrackHash % 25);
     this.ytStreamActive = false;
-    this.ytStreamFailed = false;
 
     const el = this.ensureMediaElement();
-    if (el) {
-      if (this.objectUrl) {
-        URL.revokeObjectURL(this.objectUrl);
-        this.objectUrl = null;
-      }
-      const apiBase = getApiBaseUrl();
-      el.playbackRate = 1.0;
-      el.src = `${apiBase}/api/youtube-stream?url=${encodeURIComponent(cleanUrl)}`;
-      this.mediaSource?.connect(this.input);
-      void el.play().catch(() => {});
-      this.streamFallbackTimer = window.setTimeout(() => {
-        this.streamFallbackTimer = null;
-        if (this.source === "youtube" && !this.ytStreamActive && (!this.mediaEl || this.mediaEl.readyState < 2)) {
-          this.ytStreamFailed = true;
-        }
-      }, 12000);
+    if (!el) return;
+
+    if (this.objectUrl) {
+      URL.revokeObjectURL(this.objectUrl);
+      this.objectUrl = null;
     }
+
+    const apiBase = getApiBaseUrl();
+
+    if (isStaticHostingEnv()) {
+      // On Firebase Hosting (.web.app), immediately enable reactive visualizer so there is zero delay,
+      // and probe local backend non-blockingly to upgrade to real FFT if localhost:8080 is reachable.
+      this.ytStreamFailed = true;
+      void fetch(`${apiBase}/api/youtube-stream?prewarm=1&url=${encodeURIComponent(cleanUrl)}`, {
+        signal: AbortSignal.timeout(900),
+      })
+        .then((res) => {
+          if (
+            res.ok &&
+            this.source === "youtube" &&
+            this.currentYtVideoId === cacheKey &&
+            this.mediaEl &&
+            this.input
+          ) {
+            this.ytStreamFailed = false;
+            this.mediaEl.playbackRate = 1.0;
+            this.mediaEl.src = `${apiBase}/api/youtube-stream?url=${encodeURIComponent(cleanUrl)}`;
+            this.mediaSource?.connect(this.input);
+            void this.mediaEl.play().catch(() => {});
+          }
+        })
+        .catch(() => {
+          // Local backend not running on visitor's machine; reactive engine stays active
+        });
+      return;
+    }
+
+    this.ytStreamFailed = false;
+    el.playbackRate = 1.0;
+    el.src = `${apiBase}/api/youtube-stream?url=${encodeURIComponent(cleanUrl)}`;
+    this.mediaSource?.connect(this.input);
+    void el.play().catch(() => {});
+    this.streamFallbackTimer = window.setTimeout(() => {
+      this.streamFallbackTimer = null;
+      if (this.source === "youtube" && !this.ytStreamActive && (!this.mediaEl || this.mediaEl.readyState < 2)) {
+        this.ytStreamFailed = true;
+      }
+    }, 8000);
   }
 
   setYoutubeIframePlaying(playing: boolean, currentSeconds?: number) {
@@ -653,13 +684,8 @@ export class AudioEngine {
         return;
       }
       if (rawSignalSum < 16) {
-        if (this.ytStreamFailed && !this.hasTabAudio) {
-          this.reactiveClock += dt;
-          this.fillYouTubeReactive(dt, sensitivity, this.reactiveClock);
-        } else {
-          this.fillIdle(clock);
-          this.decayPeaks(dt);
-        }
+        this.reactiveClock += dt;
+        this.fillYouTubeReactive(dt, sensitivity, this.reactiveClock);
         return;
       }
     }

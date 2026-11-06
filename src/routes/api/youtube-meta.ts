@@ -67,10 +67,10 @@ export const Route = createFileRoute("/api/youtube-meta")({
 
           const getBestThumb = (thumbArray: any[], fallback: string | null) => {
             if (thumbArray && thumbArray.length > 0) {
-              const maxRes = thumbArray.find(
-                (t) => t.url && t.url.includes("maxresdefault")
+              const hq = thumbArray.find(
+                (t) => t.url && t.url.includes("hqdefault")
               );
-              if (maxRes) return maxRes.url;
+              if (hq) return hq.url;
               return thumbArray[thumbArray.length - 1].url || fallback;
             }
             return fallback;
@@ -97,8 +97,8 @@ export const Route = createFileRoute("/api/youtube-meta")({
             entries,
             title: (info as any).title || entries?.[0]?.title || "YouTube Track",
             thumbnail:
-              getBestThumb((info as any).thumbnails, (info as any).thumbnail) ||
               (isPlaylist && entries?.[0]?.thumbnail) ||
+              getBestThumb((info as any).thumbnails, (info as any).thumbnail) ||
               null,
             artist:
               (info as any).artist ||

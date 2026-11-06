@@ -18,6 +18,7 @@ import {
   fetchVideoMetaById,
   getApiBaseUrl,
   getThumbnailForVideoId,
+  isStaticHostingEnv,
   isValidYouTubeUrl,
   prewarmYouTubeStream,
   resolveYouTubeClientMeta,
@@ -336,7 +337,14 @@ export function AuraApp() {
       engine.setYoutubeIframePlaying(false);
 
       const immediateVid = linkMode === "playlist" ? null : extractVideoId(url);
-      const immediateList = linkMode === "single" ? null : extractPlaylistId(url);
+      const rawImmediateList = linkMode === "single" ? null : extractPlaylistId(url);
+      const isRadioMixOnVideo = Boolean(
+        immediateVid && rawImmediateList && rawImmediateList.startsWith("RD")
+      );
+      const immediateList =
+        linkMode === "single" || (linkMode === "auto" && isRadioMixOnVideo)
+          ? null
+          : rawImmediateList;
       lastSyncedVideoIdRef.current = immediateVid;
 
       // Always clear any previous playlist queue before loading a new link
@@ -344,27 +352,42 @@ export function AuraApp() {
       useAuraStore.getState().setQueueIndex(0);
       setCurrentTime(0);
 
-      if (immediateVid && !immediateList) {
-        const preferredMode = useAuraStore.getState().ytMode || "music";
-        const fastUrl = `https://www.youtube.com/watch?v=${immediateVid}`;
-        setYtPlaylistId(null);
-        setYtState(preferredMode, fastUrl);
-        setFileMeta("Loading Track...", 0, getThumbnailForVideoId(immediateVid, true), "YouTube");
-        setSource("youtube");
-        setPlaying(true);
-        setPanel("none");
-        engine.loadYoutube(fastUrl);
-        engine.setVolume(useAuraStore.getState().volume);
-        engine.play();
-      } else if (immediateVid) {
+      // Mount <Player> synchronously inside the user gesture for ALL YouTube links
+      // so browser autoplay policy never blocks unmuted audio on Firebase Hosting or localhost.
+      const preferredMode = useAuraStore.getState().ytMode || "music";
+      const immediateUrl = immediateVid
+        ? immediateList
+          ? `https://www.youtube.com/watch?v=${immediateVid}&list=${immediateList}`
+          : `https://www.youtube.com/watch?v=${immediateVid}`
+        : immediateList
+          ? `https://www.youtube.com/playlist?list=${immediateList}`
+          : url.trim();
+      const immediateThumb = immediateVid ? getThumbnailForVideoId(immediateVid) : null;
+
+      setYtPlaylistId(immediateList);
+      setYtState(preferredMode, immediateUrl);
+      setFileMeta(
+        immediateList && !immediateVid ? "Loading Playlist..." : "Loading Track...",
+        0,
+        immediateThumb,
+        "YouTube"
+      );
+      setSource("youtube");
+      setPlaying(true);
+      setPanel("none");
+      if (immediateVid) {
         engine.loadYoutube(`https://www.youtube.com/watch?v=${immediateVid}`);
       }
+      engine.setVolume(useAuraStore.getState().volume);
+      engine.play();
 
       try {
         const meta = await resolveYouTubeClientMeta(url, linkMode);
         let targetUrl = meta.canonicalUrl;
         let title = meta.title;
-        let thumbnail = meta.thumbnail;
+        let thumbnail =
+          meta.thumbnail ||
+          (meta.videoId ? getThumbnailForVideoId(meta.videoId) : immediateThumb);
         let artist = meta.artist;
         let loadedPlaylist = false;
 
@@ -379,7 +402,7 @@ export function AuraApp() {
             const apiBase = getApiBaseUrl();
             const res = await fetch(
               `${apiBase}/api/youtube-meta?url=${encodeURIComponent(url)}`,
-              { signal: AbortSignal.timeout(4500) }
+              { signal: AbortSignal.timeout(isStaticHostingEnv() ? 900 : 4000) }
             );
             const contentType = res.headers.get("content-type") || "";
             if (res.ok && contentType.includes("application/json")) {
@@ -402,12 +425,20 @@ export function AuraApp() {
           }
         }
 
+        const resolvedVid = extractVideoId(targetUrl) || meta.videoId || immediateVid;
+        if (resolvedVid) {
+          lastSyncedVideoIdRef.current = resolvedVid;
+          if (!thumbnail) {
+            thumbnail = getThumbnailForVideoId(resolvedVid);
+          }
+        }
+
         if (!loadedPlaylist) {
           useAuraStore.getState().setQueue([
             {
-              id: meta.videoId || targetUrl,
-              url: meta.videoId
-                ? `https://www.youtube.com/watch?v=${meta.videoId}`
+              id: resolvedVid || targetUrl,
+              url: resolvedVid
+                ? `https://www.youtube.com/watch?v=${resolvedVid}`
                 : targetUrl,
               title,
               thumbnail,
@@ -418,12 +449,6 @@ export function AuraApp() {
           useAuraStore.getState().setQueueIndex(0);
         }
 
-        const resolvedVid = extractVideoId(targetUrl) || meta.videoId || immediateVid;
-        if (resolvedVid) {
-          lastSyncedVideoIdRef.current = resolvedVid;
-        }
-
-        const preferredMode = useAuraStore.getState().ytMode || "music";
         setYtState(preferredMode, targetUrl);
         const currentDur = useAuraStore.getState().duration;
         setFileMeta(title, currentDur > 0 ? currentDur : 0, thumbnail, artist);
@@ -442,6 +467,7 @@ export function AuraApp() {
         const internal = playerRef.current?.getInternalPlayer?.();
         if (internal) {
           try {
+            syncIframeVolume(useAuraStore.getState().volume);
             const pState = internal.getPlayerState?.();
             if (pState === 1) {
               setBusy(false);
@@ -475,6 +501,7 @@ export function AuraApp() {
       setSource,
       setYtPlaylistId,
       setYtState,
+      syncIframeVolume,
     ]
   );
 
@@ -491,12 +518,19 @@ export function AuraApp() {
           const m = await fetchVideoMetaById(vid);
           const latest = useAuraStore.getState().queue;
           if (!latest[idx] || latest[idx].id !== vid) return;
-          if (latest[idx].title === m.title && latest[idx].artist === m.artist) continue;
+          if (
+            latest[idx].title === m.title &&
+            latest[idx].artist === m.artist &&
+            latest[idx].thumbnail === m.thumbnail
+          ) {
+            continue;
+          }
           const updated = [...latest];
           updated[idx] = {
             ...updated[idx],
             title: m.title,
             artist: m.artist,
+            thumbnail: m.thumbnail || updated[idx].thumbnail,
           };
           useAuraStore.getState().setQueue(updated);
         } catch {
@@ -519,8 +553,15 @@ export function AuraApp() {
       syncIframeVolume(s.volume);
 
       const pState = internal.getPlayerState?.();
+      const curTime = Number(internal.getCurrentTime?.() || 0);
       if (s.playing && pState === 1) {
-        engine.setYoutubeIframePlaying(true, Number(internal.getCurrentTime?.() || 0));
+        if (s.busy) {
+          setBusy(false);
+        }
+        engine.setYoutubeIframePlaying(true, curTime);
+        if (curTime > 0 && Math.abs(s.currentTime - curTime) > 0.35) {
+          setCurrentTime(curTime);
+        }
       }
 
       const videoData = internal.getVideoData?.() as
@@ -542,14 +583,14 @@ export function AuraApp() {
         const videoChanged = videoData.video_id !== lastSyncedVideoIdRef.current;
         if (videoChanged) {
           lastSyncedVideoIdRef.current = videoData.video_id;
-          engine.setYoutubeIframePlaying(pState === 1, Number(internal.getCurrentTime?.() || 0));
+          engine.setYoutubeIframePlaying(pState === 1, curTime);
           void engine.loadYoutube(`https://www.youtube.com/watch?v=${videoData.video_id}`);
         }
         const nextTitle = videoData.title || s.fileName || "YouTube Track";
         const nextArtist = videoData.author || s.artist || "YouTube";
         const nextThumb =
           videoChanged || !s.thumbnail
-            ? getThumbnailForVideoId(videoData.video_id, true)
+            ? getThumbnailForVideoId(videoData.video_id)
             : s.thumbnail;
         const bestDur = dur > 0 ? dur : videoChanged ? 0 : s.duration;
         setFileMeta(nextTitle, bestDur, nextThumb, nextArtist);
@@ -624,7 +665,15 @@ export function AuraApp() {
     } catch {
       // Ignore iframe inspection error
     }
-  }, [engine, hydratePlaylistQueueMeta, setFileMeta, setQueueIndex, syncIframeVolume]);
+  }, [
+    engine,
+    hydratePlaylistQueueMeta,
+    setBusy,
+    setCurrentTime,
+    setFileMeta,
+    setQueueIndex,
+    syncIframeVolume,
+  ]);
 
   const toggleYtMode = useCallback(() => {
     if (!ytUrl) return;
@@ -768,14 +817,14 @@ export function AuraApp() {
   const activeVideoId = ytUrl ? extractVideoId(ytUrl) : null;
   const isPlaylistMode = Boolean(activePlaylistId || queue.length > 1);
 
-  // Poll YouTube player while in playlist mode to keep track index & metadata synced
+  // Poll YouTube player while in YouTube mode to keep playback state, track index & metadata synced
   useEffect(() => {
-    if (source !== "youtube" || !isPlaylistMode) return;
+    if (source !== "youtube") return;
     const interval = setInterval(() => {
       syncFromYouTubeIframe();
     }, 600);
     return () => clearInterval(interval);
-  }, [isPlaylistMode, source, syncFromYouTubeIframe]);
+  }, [source, syncFromYouTubeIframe]);
 
   const onNext = useCallback(() => {
     const state = useAuraStore.getState();
@@ -1220,7 +1269,10 @@ export function AuraApp() {
                       engine.pause();
                     }}
                     onBuffer={() => {
-                      engine.setYoutubeIframePlaying(false);
+                      const internal = playerRef.current?.getInternalPlayer?.();
+                      if (internal?.getPlayerState?.() !== 1) {
+                        engine.setYoutubeIframePlaying(false);
+                      }
                     }}
                     onBufferEnd={() => {
                       setBusy(false);

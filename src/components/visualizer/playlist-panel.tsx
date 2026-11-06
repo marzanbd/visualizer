@@ -211,7 +211,16 @@ export function PlaylistPanel({
                 {item.thumbnail ? (
                   <img
                     src={item.thumbnail}
+                    referrerPolicy="no-referrer"
                     alt={item.title}
+                    onError={(e) => {
+                      const target = e.currentTarget;
+                      if (target.src.includes("maxresdefault")) {
+                        target.src = target.src.replace("maxresdefault", "hqdefault");
+                      } else if (target.src.includes("hqdefault")) {
+                        target.src = target.src.replace("hqdefault", "mqdefault");
+                      }
+                    }}
                     className={cn(
                       "size-full object-cover transition-all duration-300",
                       isActive ? "brightness-110 saturate-110" : "brightness-75 group-hover:brightness-100"

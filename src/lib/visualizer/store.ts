@@ -117,6 +117,8 @@ export const useAuraStore = create<AuraState>()(
           fileName: "",
           duration: 0,
           currentTime: 0,
+          thumbnail: null,
+          artist: null,
           queue: [],
           queueIndex: 0,
           ytUrl: null,

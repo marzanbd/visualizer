@@ -73,8 +73,8 @@ export function isValidYouTubeUrl(input: string): boolean {
   return Boolean(extractVideoId(input) || extractPlaylistId(input));
 }
 
-export function getThumbnailForVideoId(videoId: string, highRes = true): string {
-  return `https://i.ytimg.com/vi/${videoId}/${highRes ? "maxresdefault" : "hqdefault"}.jpg`;
+export function getThumbnailForVideoId(videoId: string, _highRes = false): string {
+  return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 }
 
 export async function fetchVideoMetaById(videoId: string): Promise<{
@@ -92,7 +92,7 @@ export async function fetchVideoMetaById(videoId: string): Promise<{
   }
 
   const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
-  const defaultThumb = getThumbnailForVideoId(videoId, false);
+  const defaultThumb = getThumbnailForVideoId(videoId);
 
   // 1. Try YouTube official oEmbed (CORS enabled in modern browsers)
   try {
@@ -103,7 +103,7 @@ export async function fetchVideoMetaById(videoId: string): Promise<{
       const result = {
         title: data.title || `YouTube Track (${videoId})`,
         artist: data.author_name || "YouTube",
-        thumbnail: getThumbnailForVideoId(videoId, true),
+        thumbnail: data.thumbnail_url || defaultThumb,
       };
       metaCache.set(videoId, result);
       return result;
@@ -234,12 +234,17 @@ export async function resolveYouTubeClientMeta(
 
 const prewarmedVideoIds = new Set<string>();
 
-export function getApiBaseUrl(): string {
-  if (typeof window === "undefined") return "";
-  if (
+export function isStaticHostingEnv(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
     window.location.hostname.endsWith(".web.app") ||
     window.location.hostname.endsWith(".firebaseapp.com")
-  ) {
+  );
+}
+
+export function getApiBaseUrl(): string {
+  if (typeof window === "undefined") return "";
+  if (isStaticHostingEnv()) {
     return "http://localhost:8080";
   }
   return "";
@@ -252,7 +257,9 @@ export function prewarmYouTubeStream(url: string) {
   prewarmedVideoIds.add(vid);
   const cleanUrl = `https://www.youtube.com/watch?v=${vid}`;
   const base = getApiBaseUrl();
-  void fetch(`${base}/api/youtube-stream?prewarm=1&url=${encodeURIComponent(cleanUrl)}`).catch(() => {
+  void fetch(`${base}/api/youtube-stream?prewarm=1&url=${encodeURIComponent(cleanUrl)}`, {
+    signal: AbortSignal.timeout(isStaticHostingEnv() ? 900 : 8000),
+  }).catch(() => {
     prewarmedVideoIds.delete(vid);
   });
 }

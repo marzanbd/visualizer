@@ -27,7 +27,18 @@ import { cn, formatTime } from "@/lib/utils";
 import { useAuraStore } from "@/lib/visualizer/store";
 import type { AudioEngine } from "@/lib/visualizer/audio-engine";
 import { themeById } from "@/lib/visualizer/themes";
+import { extractVideoId, getThumbnailForVideoId } from "@/lib/youtube";
 import { VideoView } from "./video-view";
+
+function fallbackYouTubeThumbnail(target: HTMLImageElement) {
+  if (target.src.includes("maxresdefault")) {
+    target.src = target.src.replace("maxresdefault", "hqdefault");
+  } else if (target.src.includes("hqdefault")) {
+    target.src = target.src.replace("hqdefault", "mqdefault");
+  } else if (target.src.includes("mqdefault")) {
+    target.src = target.src.replace("mqdefault", "0");
+  }
+}
 
 export function PlayerPanel({
   engine,
@@ -78,6 +89,7 @@ export function PlayerPanel({
   const setError = useAuraStore((s) => s.setError);
   const themeId = useAuraStore((s) => s.themeId);
   const ytMode = useAuraStore((s) => s.ytMode);
+  const ytUrl = useAuraStore((s) => s.ytUrl);
   const fullscreen = useAuraStore((s) => s.fullscreen);
   const tabAudioActive = useAuraStore((s) => s.tabAudioActive);
 
@@ -85,15 +97,21 @@ export function PlayerPanel({
   const hasTimeline = source === "file" || source === "youtube";
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
 
+  const fallbackYtVid = source === "youtube" && ytUrl ? extractVideoId(ytUrl) : null;
+  const resolvedThumbnail =
+    thumbnail || (fallbackYtVid ? getThumbnailForVideoId(fallbackYtVid) : null);
+
   const activeTheme = themeById(themeId);
 
   return (
     <div className="relative flex size-full flex-col overflow-hidden bg-bg">
       {/* Ambient Background */}
       <div className="pointer-events-none absolute inset-0 z-0">
-        {thumbnail ? (
+        {resolvedThumbnail ? (
           <img
-            src={thumbnail}
+            src={resolvedThumbnail}
+            referrerPolicy="no-referrer"
+            onError={(e) => fallbackYouTubeThumbnail(e.currentTarget)}
             className="absolute inset-0 size-full object-cover opacity-[0.12] blur-[90px] saturate-200 scale-110 transition-all duration-1000"
             alt=""
           />
@@ -266,16 +284,20 @@ export function PlayerPanel({
 
           {/* Artwork View when in Audio mode — Sits at z-10 with pointer-events-none so player is hidden visually but stays 100% active to browser */}
           {(source !== "youtube" || ytMode !== "video") && (
-            <div className="absolute inset-0 z-10 size-full bg-bg pointer-events-none">
-              {source === "youtube" && thumbnail ? (
+            <div className="absolute inset-0 z-10 size-full overflow-hidden bg-bg pointer-events-none">
+              {source === "youtube" && resolvedThumbnail ? (
                 <img
-                  src={thumbnail}
-                  className="size-full object-cover transition-transform duration-700"
-                  onError={(e) => {
-                    const target = e.target as HTMLImageElement;
-                    if (target.src.includes("maxresdefault")) {
-                      target.src = target.src.replace("maxresdefault", "hqdefault");
+                  src={resolvedThumbnail}
+                  referrerPolicy="no-referrer"
+                  className="size-full object-cover scale-[1.34] transition-transform duration-700"
+                  onLoad={(e) => {
+                    const target = e.currentTarget;
+                    if (target.naturalWidth === 120 && target.naturalHeight === 90) {
+                      fallbackYouTubeThumbnail(target);
                     }
+                  }}
+                  onError={(e) => {
+                    fallbackYouTubeThumbnail(e.currentTarget);
                   }}
                   alt={fileName || "Track Artwork"}
                 />
