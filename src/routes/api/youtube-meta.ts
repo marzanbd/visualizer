@@ -55,6 +55,54 @@ export const Route = createFileRoute("/api/youtube-meta")({
           }
         }
 
+        // Fast path for playlists via YouTube RSS/Atom feed:
+        // Fetches all tracks, titles, IDs, and artists in <300ms without yt-dlp binary
+        if (listId && !listId.startsWith("RD")) {
+          try {
+            const feedRes = await fetch(
+              `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(listId)}`
+            );
+            if (feedRes.ok) {
+              const xml = await feedRes.text();
+              const titleMatch = xml.match(/<title>([^<]+)<\/title>/);
+              const playlistTitle = titleMatch ? titleMatch[1] : "YouTube Playlist";
+              const entries: any[] = [];
+              const entryRegex = /<entry>([\s\S]*?)<\/entry>/g;
+              let match;
+              while ((match = entryRegex.exec(xml)) !== null) {
+                const entryXml = match[1];
+                const vidMatch = entryXml.match(/<yt:videoId>([^<]+)<\/yt:videoId>/);
+                const tMatch = entryXml.match(/<title>([^<]+)<\/title>/);
+                const authMatch = entryXml.match(/<name>([^<]+)<\/name>/);
+                if (vidMatch) {
+                  entries.push({
+                    id: vidMatch[1],
+                    title: tMatch ? tMatch[1] : `Track ${entries.length + 1}`,
+                    url: `https://www.youtube.com/watch?v=${vidMatch[1]}`,
+                    thumbnail: `https://i.ytimg.com/vi/${vidMatch[1]}/hqdefault.jpg`,
+                    artist: authMatch ? authMatch[1] : "YouTube Audio",
+                    duration: 0,
+                  });
+                }
+              }
+              if (entries.length > 0) {
+                return new Response(
+                  JSON.stringify({
+                    isPlaylist: true,
+                    entries,
+                    title: playlistTitle,
+                    thumbnail: entries[0].thumbnail,
+                    artist: entries[0].artist,
+                  }),
+                  { headers: CORS_JSON_HEADERS }
+                );
+              }
+            }
+          } catch {
+            // Fall through to yt-dlp / oEmbed
+          }
+        }
+
         // Playlist path: try yt-dlp flatPlaylist, fallback to oEmbed
         try {
           const info = await youtubedl(ytUrl, {

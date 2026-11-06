@@ -645,16 +645,6 @@ export class AudioEngine {
         this.decayPeaks(dt);
         return;
       }
-      if (!this.ytIframePlaying && !this.hasTabAudio) {
-        if (this.mediaEl && !this.mediaEl.paused && this.mediaEl.currentTime > 0.08) {
-          try {
-            this.mediaEl.currentTime = 0;
-          } catch {}
-        }
-        this.fillIdle(clock);
-        this.decayPeaks(dt);
-        return;
-      }
       if (rawSignalSum < 16) {
         this.reactiveClock += dt;
         this.fillYouTubeReactive(dt, sensitivity, this.reactiveClock);

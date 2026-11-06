@@ -10,6 +10,7 @@ export interface YouTubeClientMeta {
   title: string;
   artist: string;
   thumbnail: string | null;
+  playlistEntries?: any[];
 }
 
 const metaCache = new Map<string, { title: string; artist: string; thumbnail: string | null }>();
@@ -173,6 +174,33 @@ export async function resolveYouTubeClientMeta(
     let title = "YouTube Playlist";
     let artist = "YouTube";
     let thumbnail: string | null = null;
+    let resolvedVideoId: string | null = null;
+    let playlistEntries: any[] | undefined = undefined;
+
+    // Fast attempt via local /api/youtube-meta
+    try {
+      const apiBase = getApiBaseUrl();
+      const metaRes = await fetch(
+        `${apiBase}/api/youtube-meta?url=${encodeURIComponent(playlistUrl)}`,
+        { signal: AbortSignal.timeout(3000) }
+      );
+      if (metaRes.ok) {
+        const pData = (await metaRes.json()) as any;
+        if (pData?.entries && pData.entries.length > 0) {
+          return {
+            videoId: pData.entries[0].id,
+            playlistId,
+            canonicalUrl: pData.entries[0].url,
+            title: pData.entries[0].title || pData.title || title,
+            artist: pData.entries[0].artist || artist,
+            thumbnail: pData.entries[0].thumbnail || null,
+            playlistEntries: pData.entries,
+          };
+        }
+      }
+    } catch {
+      // Fall through to fallback
+    }
 
     try {
       const res = await fetch(
@@ -192,7 +220,6 @@ export async function resolveYouTubeClientMeta(
       // Ignore oembed error
     }
 
-    let resolvedVideoId: string | null = null;
     if (thumbnail) {
       const m = thumbnail.match(/\/vi(?:_webp)?\/([a-zA-Z0-9_-]{11})\//);
       if (m?.[1]) {

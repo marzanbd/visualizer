@@ -381,6 +381,8 @@ export function AuraApp() {
       setPanel("none");
       if (immediateVid) {
         engine.loadYoutube(`https://www.youtube.com/watch?v=${immediateVid}`);
+      } else {
+        engine.loadYoutube(url);
       }
       engine.setVolume(useAuraStore.getState().volume);
       engine.play();
@@ -397,7 +399,18 @@ export function AuraApp() {
 
         setYtPlaylistId(meta.playlistId);
 
-        if (
+        if (meta.playlistEntries && meta.playlistEntries.length > 0) {
+          useAuraStore.getState().setQueue(meta.playlistEntries);
+          useAuraStore.getState().setQueueIndex(0);
+          targetUrl = meta.playlistEntries[0].url;
+          title = meta.playlistEntries[0].title || title;
+          thumbnail = meta.playlistEntries[0].thumbnail || thumbnail;
+          artist = meta.playlistEntries[0].artist || artist;
+          loadedPlaylist = true;
+          for (let i = 1; i < Math.min(3, meta.playlistEntries.length); i++) {
+            prewarmYouTubeStream(meta.playlistEntries[i].url);
+          }
+        } else if (
           meta.playlistId &&
           linkMode !== "single" &&
           !meta.playlistId.startsWith("RD") &&
@@ -525,14 +538,10 @@ export function AuraApp() {
         );
         return;
       }
-      if (engine.hasTabAudio) {
-        void loadYoutube(url, linkMode);
-      } else {
-        pendingUrlRef.current = { url, linkMode };
-        setPermissionModalOpen(true);
-      }
+      setPermissionModalOpen(false);
+      void loadYoutube(url, linkMode);
     },
-    [engine, loadYoutube, setError]
+    [loadYoutube, setError]
   );
 
   const handleAcceptAudioPermission = useCallback(async () => {
@@ -1024,11 +1033,13 @@ export function AuraApp() {
   // Do NOT include &list= in rawIframeUrl when activeVideoId is present,
   // because react-player's getID(url) returns null if url contains list=,
   // which prevents YT.Player from receiving a valid videoId on init!
-  // Instead, pass list & listType via config.youtube.playerVars and loadPlaylist.
+  // When only activePlaylistId is present, use fallback seed video so react-player never receives videoId: null.
+  // The actual playlist is loaded via playerVars and loadPlaylist on onReady.
+  const fallbackSeedVid = "dQw4w9WgXcQ";
   const rawIframeUrl = activeVideoId
     ? `https://www.youtube.com/watch?v=${activeVideoId}`
     : activePlaylistId
-      ? `https://www.youtube.com/playlist?list=${activePlaylistId}`
+      ? `https://www.youtube.com/watch?v=${fallbackSeedVid}`
       : ytUrl || "";
 
   const playerInstanceKey = activePlaylistId
