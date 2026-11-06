@@ -1104,19 +1104,19 @@ export function AuraApp() {
       {!isFooter && (
         <div
           className={cn(
-            "absolute inset-x-4 sm:inset-x-8 z-30 flex flex-col items-center justify-center gap-3 rounded-3xl bg-black/55 px-4 py-3.5 shadow-[0_12px_50px_rgba(0,0,0,0.75)] backdrop-blur-2xl border border-white/10 transition-all duration-300",
+            "absolute inset-x-2 sm:inset-x-8 z-30 flex flex-col items-center justify-center gap-2 sm:gap-3 rounded-2xl sm:rounded-3xl bg-black/60 px-3 py-2 sm:px-4 sm:py-3.5 shadow-[0_12px_50px_rgba(0,0,0,0.75)] backdrop-blur-2xl border border-white/10 transition-all duration-300 max-w-[calc(100%-1rem)] mx-auto",
             isPlaylistMode
               ? playlistDrawerOpen
                 ? "bottom-[calc(48%+0.75rem)]"
-                : "bottom-[4.75rem]"
-              : "bottom-6"
+                : "bottom-[4.5rem] sm:bottom-[4.75rem]"
+              : "bottom-3 sm:bottom-6"
           )}
         >
           {/* Mode Tabs */}
           <div
             role="tablist"
             aria-label="Visualization mode"
-            className="flex flex-wrap items-center justify-center gap-1.5"
+            className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5 max-w-full"
           >
             {MODES.map((m) => {
               const active = mode === m.id;
@@ -1127,7 +1127,7 @@ export function AuraApp() {
                   aria-selected={active}
                   onClick={() => setMode(m.id)}
                   className={cn(
-                    "relative rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-wide transition-all",
+                    "relative rounded-full px-2.5 py-1 sm:px-3.5 sm:py-1.5 text-[11px] sm:text-xs font-semibold tracking-wide transition-all",
                     active
                       ? "text-black shadow-md scale-105"
                       : "text-white/65 hover:bg-white/10 hover:text-white"
@@ -1148,8 +1148,8 @@ export function AuraApp() {
           </div>
 
           {/* Theme Swatches + Sensitivity Control */}
-          <div className="flex flex-wrap items-center justify-center gap-4 pt-0.5">
-            <div className="flex items-center gap-2.5" aria-label="Color theme">
+          <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-4 pt-0.5">
+            <div className="flex items-center gap-1.5 sm:gap-2.5" aria-label="Color theme">
               {THEMES.map((theme) => (
                 <button
                   key={theme.id}
@@ -1158,7 +1158,7 @@ export function AuraApp() {
                   aria-label={theme.name}
                   aria-pressed={themeId === theme.id}
                   className={cn(
-                    "size-5 rounded-full border border-white/25 shadow-md transition-transform hover:scale-115",
+                    "size-4 sm:size-5 rounded-full border border-white/25 shadow-md transition-transform hover:scale-115",
                     themeId === theme.id
                       ? "scale-115 ring-2 ring-white ring-offset-2 ring-offset-black"
                       : "scale-100 opacity-80 hover:opacity-100"
@@ -1173,12 +1173,12 @@ export function AuraApp() {
             <span className="hidden sm:block h-4 w-px bg-white/15" />
 
             {/* Sensitivity Slider */}
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal className="size-3.5 text-muted" />
-              <span className="text-[10px] font-mono uppercase tracking-wider text-muted">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <SlidersHorizontal className="size-3 sm:size-3.5 text-muted" />
+              <span className="text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-muted">
                 Gain
               </span>
-              <div className="w-20 sm:w-24">
+              <div className="w-16 sm:w-24">
                 <Slider
                   min={0.4}
                   max={2.4}
@@ -1188,7 +1188,7 @@ export function AuraApp() {
                   aria-label="Visualizer Sensitivity"
                 />
               </div>
-              <span className="w-7 text-right font-mono text-[10px] text-fg/75 tabular-nums">
+              <span className="w-6 sm:w-7 text-right font-mono text-[9px] sm:text-[10px] text-fg/75 tabular-nums">
                 {sensitivity.toFixed(1)}x
               </span>
             </div>

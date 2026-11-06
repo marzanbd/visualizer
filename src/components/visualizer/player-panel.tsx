@@ -106,7 +106,7 @@ export function PlayerPanel({
   const activeTheme = themeById(themeId);
 
   return (
-    <div className="relative flex size-full flex-col overflow-hidden bg-bg">
+    <div className="relative flex size-full flex-col overflow-y-auto overflow-x-hidden bg-bg scrollbar-thin">
       {/* Ambient Background */}
       <div className="pointer-events-none absolute inset-0 z-0">
         {resolvedThumbnail ? (
@@ -262,14 +262,14 @@ export function PlayerPanel({
         </div>
       )}
 
-      {/* Main Content Area (Artwork & Track Info) — Scales Fluidly with Split Panel Width */}
-      <div className="relative z-10 flex flex-1 flex-col items-center justify-center min-h-[180px] w-full min-w-0 overflow-hidden px-5 py-2">
+      {/* Main Content Area (Artwork & Track Info) — Scales Fluidly with Split Panel Width & Height */}
+      <div className="relative z-10 flex flex-1 flex-col items-center justify-center min-h-[140px] sm:min-h-[180px] w-full min-w-0 overflow-hidden px-4 sm:px-5 py-2">
         <div
           className={cn(
             "relative overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.65)] transition-[border-radius,box-shadow] duration-300",
             ytMode === "video" && source === "youtube"
-              ? "aspect-video w-[94%] max-w-[1200px] max-h-[60vh] rounded-2xl"
-              : "aspect-square w-[66%] max-w-[420px] max-h-[48vh] rounded-[2.25rem] mx-auto"
+              ? "aspect-video w-[96%] max-w-[1200px] max-h-[50vh] sm:max-h-[60vh] rounded-2xl"
+              : "aspect-square w-[55%] sm:w-[66%] max-w-[400px] max-h-[32vh] sm:max-h-[48vh] rounded-2xl sm:rounded-[2.25rem] mx-auto"
           )}
         >
           {/* YouTube Video Player Container — Always rendered with full opacity so browser never throttles background audio */}
@@ -447,9 +447,9 @@ export function PlayerPanel({
           )}
 
           {/* Playback Controls Row */}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
             {/* Volume */}
-            <div className="flex items-center gap-2 min-w-[96px]">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-[70px] sm:min-w-[96px]">
               <Tip label={volume === 0 ? "Unmute" : "Mute"}>
                 <button
                   type="button"
@@ -463,7 +463,7 @@ export function PlayerPanel({
                   )}
                 </button>
               </Tip>
-              <div className="w-20">
+              <div className="w-14 sm:w-20">
                 <Slider
                   min={0}
                   max={1}
@@ -476,7 +476,7 @@ export function PlayerPanel({
             </div>
 
             {/* Transport Buttons */}
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2.5 sm:gap-4">
               <Tip label="Previous Track">
                 <button
                   type="button"
@@ -484,7 +484,7 @@ export function PlayerPanel({
                   onClick={onPrev}
                   className="text-fg/60 transition-all hover:text-fg disabled:opacity-30 active:scale-90"
                 >
-                  <Rewind className="size-5 fill-current" />
+                  <Rewind className="size-4 sm:size-5 fill-current" />
                 </button>
               </Tip>
 
@@ -500,7 +500,7 @@ export function PlayerPanel({
                   disabled={!canTransport}
                   onClick={onPlayPause}
                   className={cn(
-                    "relative flex size-13 items-center justify-center rounded-full border transition-all duration-300 hover:scale-105 active:scale-95 disabled:opacity-40",
+                    "relative flex size-11 sm:size-13 items-center justify-center rounded-full border transition-all duration-300 hover:scale-105 active:scale-95 disabled:opacity-40",
                     playing
                       ? "border-white/30 text-black shadow-xl"
                       : "border-white/15 bg-white/10 text-fg backdrop-blur-md hover:bg-white/20"
@@ -514,9 +514,9 @@ export function PlayerPanel({
                   }
                 >
                   {playing ? (
-                    <Pause className="size-5 fill-current" />
+                    <Pause className="size-4 sm:size-5 fill-current" />
                   ) : (
-                    <Play className="ml-0.5 size-5 fill-current" />
+                    <Play className="ml-0.5 size-4 sm:size-5 fill-current" />
                   )}
                 </button>
               </div>
@@ -528,57 +528,47 @@ export function PlayerPanel({
                   onClick={onNext}
                   className="text-fg/60 transition-all hover:text-fg disabled:opacity-30 active:scale-90"
                 >
-                  <FastForward className="size-5 fill-current" />
+                  <FastForward className="size-4 sm:size-5 fill-current" />
                 </button>
               </Tip>
             </div>
 
             {/* Audio/Video Mode Switcher */}
-            <div className="flex min-w-[96px] items-center gap-2 justify-end">
+            <div className="flex min-w-[70px] sm:min-w-[96px] items-center gap-1.5 sm:gap-2 justify-end">
               {isPlaylistMode && onTogglePlaylist && (
                 <button
                   type="button"
                   onClick={onTogglePlaylist}
-                  className="flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[10px] font-bold text-fg backdrop-blur-md transition-all hover:bg-white/15 active:scale-95"
-                  title="Toggle Playlist"
+                  title="Toggle Queue Drawer"
+                  className="flex size-7 sm:size-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-muted transition-all hover:bg-white/15 hover:text-fg active:scale-95"
                 >
-                  <ListMusic className="size-3" style={{ color: activeTheme.accentHex }} />
-                  <span>List</span>
+                  <List className="size-3.5" />
                 </button>
               )}
-              {source === "youtube" && onToggleYtMode && (
-                <div className="flex rounded-full border border-white/10 bg-white/5 p-0.5 backdrop-blur-md">
+
+              {source === "youtube" && (
+                <div className="inline-flex rounded-full border border-white/15 bg-black/40 p-0.5 backdrop-blur-md">
                   <button
                     type="button"
-                    onClick={() => ytMode !== "music" && onToggleYtMode()}
+                    onClick={() => onToggleYtMode("audio")}
                     className={cn(
-                      "rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wide transition-all",
-                      ytMode === "music"
-                        ? "text-black shadow-sm"
+                      "rounded-full px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-xs font-semibold transition-all",
+                      ytMode === "audio"
+                        ? "bg-white/20 text-white shadow-sm"
                         : "text-muted hover:text-fg"
                     )}
-                    style={
-                      ytMode === "music"
-                        ? { backgroundColor: activeTheme.accentHex }
-                        : undefined
-                    }
                   >
                     Audio
                   </button>
                   <button
                     type="button"
-                    onClick={() => ytMode !== "video" && onToggleYtMode()}
+                    onClick={() => onToggleYtMode("video")}
                     className={cn(
-                      "rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wide transition-all",
+                      "rounded-full px-2 sm:px-2.5 py-0.5 text-[10px] sm:text-xs font-semibold transition-all",
                       ytMode === "video"
-                        ? "text-black shadow-sm"
+                        ? "bg-white/20 text-white shadow-sm"
                         : "text-muted hover:text-fg"
                     )}
-                    style={
-                      ytMode === "video"
-                        ? { backgroundColor: activeTheme.accentHex }
-                        : undefined
-                    }
                   >
                     Video
                   </button>

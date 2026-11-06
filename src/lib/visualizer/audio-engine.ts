@@ -451,11 +451,47 @@ export class AudioEngine {
   async startTabAudioCapture(): Promise<boolean> {
     await this.ensureContext();
     if (!this.ctx || !this.input) return false;
+
+    this.stopTabAudio();
+
+    // 1. If running as a Chrome Extension, use direct chrome.tabCapture (zero prompt, zero screen-share picker!)
+    if (typeof chrome !== "undefined" && (chrome as any)?.tabCapture?.capture) {
+      try {
+        const stream = await new Promise<MediaStream | null>((resolve) => {
+          (chrome as any).tabCapture.capture(
+            { audio: true, video: false },
+            (capturedStream: MediaStream | null) => {
+              if ((chrome as any).runtime?.lastError || !capturedStream) {
+                resolve(null);
+              } else {
+                resolve(capturedStream);
+              }
+            }
+          );
+        });
+
+        if (stream && stream.getAudioTracks().length > 0) {
+          const audioTracks = stream.getAudioTracks();
+          const audioOnlyStream = new MediaStream(audioTracks);
+          audioTracks[0]?.addEventListener("ended", () => {
+            this.stopTabAudio();
+          });
+          this.tabStream = audioOnlyStream;
+          this.tabSource = this.ctx.createMediaStreamSource(audioOnlyStream);
+          this.tabSource.connect(this.input);
+          // Route back to speakers so user hears the tab sound
+          this.tabSource.connect(this.ctx.destination);
+          this.onTabAudioChange?.(true);
+          return true;
+        }
+      } catch (err) {
+        console.warn("Extension tabCapture fallback:", err);
+      }
+    }
+
     if (!navigator.mediaDevices?.getDisplayMedia) {
       throw new Error("Tab audio capture is not supported in this browser.");
     }
-
-    this.stopTabAudio();
 
     const stream = await navigator.mediaDevices.getDisplayMedia({
       video: true,
@@ -637,17 +673,10 @@ export class AudioEngine {
     }
 
     if (this.source === "youtube") {
-      // While paused, muted, or still loading/buffering at the start (0:00):
-      // Keep visualizer completely silent/flat at 0! Zero fake random bouncing!
-      if (!isPlaying || volume <= 0.001 || !this.ytIframePlaying || _mediaTime <= 0.08) {
+      // Strictly require real hardware audio signal.
+      // NEVER generate fake random/synthetic mathematical beats!
+      if (!isPlaying || volume <= 0.001 || !this.ytIframePlaying || rawSignalSum < 16) {
         this.decayToZero(dt);
-        return;
-      }
-
-      // If hardware AnalyserNode has signal (e.g. localhost or tab audio): fall through to real FFT!
-      // If static Firebase hosting (rawSignalSum < 16): dynamically animate synced to the song's played seconds!
-      if (rawSignalSum < 16) {
-        this.fillYouTubeReactive(dt, sensitivity, _mediaTime, volume);
         return;
       }
     }

@@ -261,17 +261,28 @@ export async function resolveYouTubeClientMeta(
 
 const prewarmedVideoIds = new Set<string>();
 
+export function getApiBaseUrl(): string {
+  if (typeof window !== "undefined") {
+    const custom = (import.meta.env.VITE_API_URL as string) || "";
+    if (custom) return custom.replace(/\/$/, "");
+    if (
+      window.location.hostname.endsWith(".web.app") ||
+      window.location.hostname.endsWith(".firebaseapp.com")
+    ) {
+      return "https://staffing-pubmed-src-lloyd.trycloudflare.com";
+    }
+  }
+  return "";
+}
+
 export function isStaticHostingEnv(): boolean {
   if (typeof window === "undefined") return false;
+  // If an API base is configured/available, we have a live streaming backend
+  if (getApiBaseUrl()) return false;
   return (
     window.location.hostname.endsWith(".web.app") ||
     window.location.hostname.endsWith(".firebaseapp.com")
   );
-}
-
-export function getApiBaseUrl(): string {
-  // Always use same origin. Never call insecure http://localhost from public https:// hosting
-  return "";
 }
 
 export function prewarmYouTubeStream(url: string) {

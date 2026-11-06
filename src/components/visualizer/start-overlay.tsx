@@ -57,7 +57,7 @@ export function StartOverlay({
         </p>
 
         <form
-          className="mt-7 flex w-full max-w-xl flex-col gap-3 rounded-3xl border border-white/10 bg-bg-elevated/60 p-4 shadow-[0_20px_70px_rgba(0,0,0,0.65)] backdrop-blur-2xl transition-all focus-within:border-white/25"
+          className="mt-5 sm:mt-7 flex w-full max-w-xl flex-col gap-2.5 sm:gap-3 rounded-2xl sm:rounded-3xl border border-white/10 bg-bg-elevated/60 p-3 sm:p-4 shadow-[0_20px_70px_rgba(0,0,0,0.65)] backdrop-blur-2xl transition-all focus-within:border-white/25"
           onSubmit={(e) => {
             e.preventDefault();
             if (ytUrl.trim()) {
@@ -67,8 +67,8 @@ export function StartOverlay({
         >
           {/* Top row: Input + Play Button */}
           <div className="flex w-full items-center gap-2">
-            <div className="flex flex-1 items-center rounded-2xl border border-white/10 bg-black/50 px-4 transition-colors focus-within:border-white/25">
-              <Youtube className="mr-3 size-5 shrink-0" style={{ color: activeTheme.accentHex }} />
+            <div className="flex flex-1 items-center rounded-2xl border border-white/10 bg-black/50 px-3 sm:px-4 transition-colors focus-within:border-white/25">
+              <Youtube className="mr-2 sm:mr-3 size-4 sm:size-5 shrink-0" style={{ color: activeTheme.accentHex }} />
               <input
                 type="text"
                 placeholder="Paste YouTube video or playlist link..."
@@ -78,14 +78,14 @@ export function StartOverlay({
                   setYtUrl(val);
                   prewarmYouTubeStream(val);
                 }}
-                className="h-12 flex-1 bg-transparent text-sm sm:text-base text-fg outline-none placeholder:text-muted/50"
+                className="h-11 sm:h-12 flex-1 bg-transparent text-xs sm:text-base text-fg outline-none placeholder:text-muted/50"
                 disabled={busy}
               />
             </div>
             <Button
               type="submit"
               variant="primary"
-              className="h-12 rounded-2xl px-7 font-semibold text-black shadow-xl shrink-0 transition-transform active:scale-95"
+              className="h-11 sm:h-12 rounded-2xl px-4 sm:px-7 text-xs sm:text-sm font-semibold text-black shadow-xl shrink-0 transition-transform active:scale-95"
               style={{
                 backgroundColor: activeTheme.accentHex,
                 boxShadow: `0 0 25px rgba(${activeTheme.glow.join(",")}, 0.4)`,
