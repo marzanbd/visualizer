@@ -646,8 +646,9 @@ export class AudioEngine {
         return;
       }
       if (rawSignalSum < 16) {
+        const effectiveTime = _mediaTime > 0 ? _mediaTime : this.reactiveClock;
         this.reactiveClock += dt;
-        this.fillYouTubeReactive(dt, sensitivity, this.reactiveClock);
+        this.fillYouTubeReactive(dt, sensitivity, effectiveTime, volume);
         return;
       }
     }
@@ -722,38 +723,38 @@ export class AudioEngine {
   private fillYouTubeReactive(
     dt: number,
     sensitivity: number,
-    t: number
+    t: number,
+    volume: number = 0.8
   ) {
     const bps = this.ytBpm / 60;
     const beatPos = t * bps;
     const beatFrac = beatPos - Math.floor(beatPos);
     const barBeat = Math.floor(beatPos) % 4;
-    const phraseIntensity = 0.82 + 0.18 * Math.sin(t * 0.4 + (this.ytTrackHash % 7));
+    const phrase = 0.85 + 0.15 * Math.sin(t * 0.25 + (this.ytTrackHash % 11));
 
-    // Sharp, punchy kick that drops right back down between beats
-    const kickCurve = Math.max(0, 1 - beatFrac * 3.4);
-    const kick = Math.pow(kickCurve, 2.8) * 1.15 * phraseIntensity;
+    // Dynamic Kick punch (heavy on beats 0 and 2, ghost on offbeat)
+    const isKick = barBeat === 0 || barBeat === 2;
+    const kickCurve = Math.max(0, 1 - beatFrac * 3.8);
+    const kick = Math.pow(kickCurve, 2.4) * (isKick ? 1.05 : 0.55) * phrase;
 
-    // Snare punch on beats 2 and 4
-    const isBackbeat = barBeat === 1 || barBeat === 3;
-    const snareCurve = isBackbeat ? Math.max(0, 1 - beatFrac * 3.8) : 0;
-    const snare = Math.pow(snareCurve, 2.4) * 1.1 * phraseIntensity;
+    // Snare snap on beats 1 and 3 (the backbeat)
+    const isSnare = barBeat === 1 || barBeat === 3;
+    const snareCurve = Math.max(0, 1 - beatFrac * 3.4);
+    const snare = Math.pow(snareCurve, 2.2) * (isSnare ? 1.0 : 0.25) * phrase;
 
-    // Crisp 8th / 16th note hi-hat
-    const eighthFrac = (beatPos * 2) % 1;
+    // Crisp hi-hat 16th groove
+    const hatFrac = (beatPos * 4) % 1;
     const hat =
-      Math.pow(Math.max(0, 1 - eighthFrac * 3.2), 2.2) *
-      (0.35 + 0.3 * Math.sin(beatPos * Math.PI));
+      Math.pow(Math.max(0, 1 - hatFrac * 3.0), 2.0) *
+      (0.4 + 0.4 * Math.sin(beatPos * Math.PI));
 
-    // Expressive vocal/synth melody ripples that travel across bands
-    const formant1 = 0.22 + 0.12 * Math.sin(t * 1.6 + 0.4);
-    const formant2 = 0.5 + 0.14 * Math.cos(t * 1.2 + 1.8);
-    const formant3 = 0.78 + 0.1 * Math.sin(t * 1.9 + 2.7);
+    // Fast snappy attack and elastic bouncy release like hardware AnalyserNode
+    const attackSmooth = 1 - Math.exp(-dt * 45.0);
+    const releaseSmooth = 1 - Math.exp(-dt * 15.0);
+    const peakFall = Math.exp(-dt * 2.0);
 
-    // Fast snappy attack and elastic bouncy release
-    const attackSmooth = 1 - Math.exp(-dt * 38.0);
-    const releaseSmooth = 1 - Math.exp(-dt * 13.5);
-    const peakFall = Math.exp(-dt * 1.8);
+    const chordStep = Math.floor(beatPos / 4) % 8;
+    const vol = Math.max(0.1, Math.min(1.0, volume));
 
     let bassSum = 0;
     let midsSum = 0;
@@ -762,39 +763,53 @@ export class AudioEngine {
 
     for (let i = 0; i < BAND_COUNT; i++) {
       const u = i / BAND_COUNT;
+      let target = 0;
 
-      // 1. Bass punch (smooth bell curve centered at low frequencies)
-      const bassEnv = Math.exp(-Math.pow((u - 0.05) / 0.14, 2));
-      const bassGroove = 0.5 + 0.5 * Math.sin(t * bps * Math.PI * 0.5 - u * 5.0);
-      const bassEnergy = bassEnv * (0.08 + kick * 0.78 + bassGroove * 0.14);
+      if (i < 16) {
+        // --- 1. SUB-BASS & BASS (Bands 0 - 15) ---
+        // Sloped naturally: lowest sub frequencies (40-100Hz) hit tall and heavy
+        const bassSlope = Math.pow(1 - u / 0.18, 0.7);
+        const subRumble = 0.08 * Math.sin(t * 24.0 + i * 0.3);
+        const bassGroove = 0.12 * Math.sin(t * bps * Math.PI - i * 0.4);
+        const bassHit = (kick * 0.95 + 0.08 + subRumble + bassGroove) * bassSlope;
+        // Natural frequency harmonics jitter between adjacent bass bars
+        const harmonic = 0.88 + 0.24 * Math.sin(i * 1.9 + beatPos * 1.5);
+        target = bassHit * harmonic;
+      } else if (i < 56) {
+        // --- 2. MIDS & VOCALS / INSTRUMENTS (Bands 16 - 55) ---
+        // Rich, dynamic harmonic intervals that jump independently across frequencies
+        const mIdx = i - 16;
+        const noteHarmonic1 = Math.abs(Math.sin(beatPos * 2.0 + mIdx * 0.35 + chordStep));
+        const noteHarmonic2 = Math.abs(Math.cos(beatPos * 3.0 - mIdx * 0.48));
+        const chordResonance = 0.25 * noteHarmonic1 + 0.22 * noteHarmonic2;
+        const snareBody = Math.exp(-Math.pow((i - 28) / 9.0, 2)) * snare * 0.75;
+        const vocalPresence =
+          (0.2 + 0.3 * Math.sin(t * 2.2 + mIdx * 0.25)) *
+          (0.6 + 0.4 * Math.sin(beatPos * 0.5));
+        const midBase = 0.08 + chordResonance + snareBody + vocalPresence * 0.5;
+        // Individual band character so bars dance with distinct peaks
+        const barVariance = 0.75 + 0.5 * Math.sin(i * 7.7 + t * 4.2);
+        target = midBase * barVariance * phrase;
+      } else {
+        // --- 3. TREBLE & BRILLIANCE (Bands 56 - 95) ---
+        // Shimmering air, fast transient spikes, hi-hat ticks, cymbal sizzle
+        const tIdx = i - 56;
+        const airCurve = Math.pow((u - 0.55) / 0.45, 0.65);
+        const sparkle =
+          0.25 * Math.abs(Math.sin(t * 18.0 + tIdx * 1.1)) +
+          0.2 * Math.abs(Math.cos(t * 28.0 - tIdx * 0.8));
+        const hatSnap = hat * (0.6 + 0.4 * Math.sin(tIdx * 0.8));
+        const snareAir = snare * 0.45 * Math.sin(tIdx * 0.5);
+        const trebleBase = (hatSnap + snareAir + sparkle * 0.4) * airCurve;
+        const trebleVariance = 0.7 + 0.6 * Math.abs(Math.sin(i * 11.3 + t * 6.5));
+        target = (trebleBase * trebleVariance + 0.03) * phrase;
+      }
 
-      // 2. Mids & Vocal/Lead Formants (0.18 - 0.65)
-      const d1 = (u - formant1) / 0.08;
-      const d2 = (u - formant2) / 0.09;
-      const d3 = (u - formant3) / 0.08;
-      const f1 = Math.exp(-d1 * d1) * (0.32 + 0.22 * Math.sin(t * 3.5 + i * 0.2));
-      const f2 = Math.exp(-d2 * d2) * (0.28 + 0.2 * Math.cos(t * 4.2 - i * 0.16));
-      const f3 = Math.exp(-d3 * d3) * (0.24 + 0.18 * Math.sin(t * 2.8 + i * 0.24));
-      const midEnergy = (f1 + f2 + f3) * phraseIntensity;
-
-      // 3. Snare body punch around band 20-35
-      const snareBody = Math.exp(-Math.pow((u - 0.4) / 0.16, 2)) * snare * 0.72;
-
-      // 4. Sparkling Highs (0.60 - 1.0)
-      const highEnv = Math.pow(Math.max(0, (u - 0.5) / 0.5), 1.2);
-      const highShimmer = 0.6 + 0.4 * Math.sin(t * 7.0 + i * 0.5);
-      const highEnergy = highEnv * (hat * 0.62 + snare * 0.28 + 0.12) * highShimmer;
-
-      // Organic wave ripples between neighboring bars
-      const ripple = 0.88 + 0.12 * Math.sin(i * 0.65 + t * 2.8);
-
-      const combined =
-        (bassEnergy + midEnergy + snareBody + highEnergy) *
-        ripple *
-        (0.95 * Math.max(0.65, sensitivity));
-
-      // Dynamic bounce: quiet drops to 0.04, beats bounce up to 0.88
-      const target = Math.min(0.92, Math.max(0.04, combined));
+      // Apply sensitivity and volume
+      target = Math.min(
+        0.96,
+        Math.max(0.02, target * (1.15 * Math.max(0.6, sensitivity)) * vol)
+      );
 
       const rate = target > this.bands[i] ? attackSmooth : releaseSmooth;
       this.bands[i] += (target - this.bands[i]) * rate;
@@ -806,23 +821,25 @@ export class AudioEngine {
       }
 
       energySum += this.bands[i];
-      if (i < 12) bassSum += this.bands[i];
-      else if (i < 52) midsSum += this.bands[i];
+      if (i < 16) bassSum += this.bands[i];
+      else if (i < 56) midsSum += this.bands[i];
       else trebleSum += this.bands[i];
     }
 
-    const metaSmooth = 1 - Math.exp(-dt * 12.0);
-    this.bass += (bassSum / 12 - this.bass) * metaSmooth;
+    const metaSmooth = 1 - Math.exp(-dt * 15.0);
+    this.bass += (bassSum / 16 - this.bass) * metaSmooth;
     this.mids += (midsSum / 40 - this.mids) * metaSmooth;
-    this.treble += (trebleSum / Math.max(1, BAND_COUNT - 52) - this.treble) * metaSmooth;
+    this.treble += (trebleSum / Math.max(1, BAND_COUNT - 56) - this.treble) * metaSmooth;
     this.rms += (energySum / BAND_COUNT - this.rms) * metaSmooth;
 
-    const waveSmooth = 1 - Math.exp(-dt * 20);
+    const waveSmooth = 1 - Math.exp(-dt * 26.0);
     for (let i = 0; i < WAVE_COUNT; i++) {
       const u = i / WAVE_COUNT;
-      const lowWave = Math.sin(u * Math.PI * 4 - t * 8.5) * this.bass * 0.48;
-      const midWave = Math.sin(u * Math.PI * 10 + t * 13.0) * this.mids * 0.32;
-      this.waveform[i] += (0.5 + lowWave + midWave - this.waveform[i]) * waveSmooth;
+      const lowWave = Math.sin(u * Math.PI * 6 - t * 9.5) * this.bass * 0.55;
+      const midWave = Math.sin(u * Math.PI * 14 + t * 15.0) * this.mids * 0.38;
+      const highWave = Math.sin(u * Math.PI * 32 - t * 28.0) * this.treble * 0.2;
+      this.waveform[i] +=
+        (0.5 + (lowWave + midWave + highWave) * vol - this.waveform[i]) * waveSmooth;
     }
   }
 
