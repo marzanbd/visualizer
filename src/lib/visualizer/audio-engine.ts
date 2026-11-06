@@ -47,7 +47,7 @@ export class AudioEngine {
   private currentYtVideoId: string | null = null;
   private wantPlaying = false;
   private ytIframePlaying = false;
-  private streamReadyWaiters: Array<() => void> = [];
+  private streamFallbackTimer: number | null = null;
   private onMeta: ((duration: number) => void) | null = null;
   private onTime: ((current: number, duration: number) => void) | null = null;
   private onEnded: (() => void) | null = null;
@@ -107,38 +107,18 @@ export class AudioEngine {
       this.bindVisibility();
     }
     if (this.ctx.state === "suspended") {
-      try {
-        await this.ctx.resume();
-      } catch {
+      void this.ctx.resume().catch(() => {
         // Ignore if called outside user gesture
-      }
+      });
     }
     return this.ctx;
   }
 
-  private flushStreamWaiters() {
-    if (this.streamReadyWaiters.length === 0) return;
-    const waiters = this.streamReadyWaiters.splice(0, this.streamReadyWaiters.length);
-    for (const resolve of waiters) {
-      resolve();
+  private clearStreamFallbackTimer() {
+    if (this.streamFallbackTimer !== null) {
+      window.clearTimeout(this.streamFallbackTimer);
+      this.streamFallbackTimer = null;
     }
-  }
-
-  private waitForStreamReady(timeoutMs = 3800): Promise<void> {
-    if (this.ytStreamFailed || (this.mediaEl && this.mediaEl.readyState >= 2)) {
-      return Promise.resolve();
-    }
-    return new Promise((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        resolve();
-      };
-      const timer = window.setTimeout(done, timeoutMs);
-      this.streamReadyWaiters.push(done);
-    });
   }
 
   private ensureMediaElement() {
@@ -155,9 +135,9 @@ export class AudioEngine {
       });
       el.addEventListener("loadeddata", () => {
         if (this.source === "youtube") {
+          this.clearStreamFallbackTimer();
           this.ytStreamActive = true;
           this.ytStreamFailed = false;
-          this.flushStreamWaiters();
           if (this.wantPlaying && this.ytIframePlaying && el.paused) {
             void el.play().catch(() => {});
           }
@@ -165,10 +145,10 @@ export class AudioEngine {
       });
       el.addEventListener("canplay", () => {
         if (this.source === "youtube") {
+          this.clearStreamFallbackTimer();
           this.ytStreamActive = true;
           this.ytStreamFailed = false;
           this.onStreamStateChange?.(true);
-          this.flushStreamWaiters();
           if (this.wantPlaying && this.ytIframePlaying && el.paused) {
             void el.play().catch(() => {});
           }
@@ -176,10 +156,10 @@ export class AudioEngine {
       });
       el.addEventListener("playing", () => {
         if (this.source === "youtube") {
+          this.clearStreamFallbackTimer();
           this.ytStreamActive = true;
           this.ytStreamFailed = false;
           this.onStreamStateChange?.(true);
-          this.flushStreamWaiters();
         }
       });
       el.addEventListener("timeupdate", () => {
@@ -194,9 +174,9 @@ export class AudioEngine {
       });
       el.addEventListener("error", () => {
         if (this.source === "youtube") {
+          this.clearStreamFallbackTimer();
           this.ytStreamActive = false;
           this.ytStreamFailed = true;
-          this.flushStreamWaiters();
           try {
             el.pause();
             el.removeAttribute("src");
@@ -278,14 +258,13 @@ export class AudioEngine {
       this.reconnectMaster();
       this.master.gain.setValueAtTime(0, this.ctx.currentTime);
       this.mediaSource?.connect(this.input);
-      await this.waitForStreamReady(3800);
-      if (this.wantPlaying && this.ytIframePlaying && this.mediaEl.paused) {
+      if (this.wantPlaying && this.ytIframePlaying && this.mediaEl.paused && this.mediaEl.readyState >= 2) {
         void this.mediaEl.play().catch(() => {});
       }
       return;
     }
 
-    this.flushStreamWaiters();
+    this.clearStreamFallbackTimer();
     this.stopAllSources({ keepMaster: true, keepTabAudio: true });
     this.reconnectMaster();
     this.source = "youtube";
@@ -333,22 +312,25 @@ export class AudioEngine {
       el.src = `/api/youtube-stream?url=${encodeURIComponent(cleanUrl)}`;
       el.load();
       this.mediaSource?.connect(this.input);
-      await this.waitForStreamReady(3800);
-      if (this.wantPlaying && this.ytIframePlaying && el.paused) {
-        void el.play().catch(() => {});
-      }
+      this.streamFallbackTimer = window.setTimeout(() => {
+        this.streamFallbackTimer = null;
+        if (this.source === "youtube" && !this.ytStreamActive && (!this.mediaEl || this.mediaEl.readyState < 2)) {
+          this.ytStreamFailed = true;
+        }
+      }, 4500);
     }
   }
 
   setYoutubeIframePlaying(playing: boolean, currentSeconds?: number) {
     this.ytIframePlaying = playing;
-    if (this.source !== "youtube" || !this.mediaEl || this.ytStreamFailed) return;
+    if (this.source !== "youtube" || !this.mediaEl) return;
     if (!playing) {
       if (!this.mediaEl.paused) {
         this.mediaEl.pause();
       }
       return;
     }
+    if (this.ytStreamFailed && this.mediaEl.readyState < 2) return;
     if (
       typeof currentSeconds === "number" &&
       Number.isFinite(this.mediaEl.duration) &&
@@ -553,7 +535,7 @@ export class AudioEngine {
     this.wantPlaying = false;
     this.ytIframePlaying = false;
     this.currentYtVideoId = null;
-    this.flushStreamWaiters();
+    this.clearStreamFallbackTimer();
     this.stopAllSources({ keepMaster: false });
     this.source = "idle";
     this.ytStreamActive = false;
@@ -598,7 +580,7 @@ export class AudioEngine {
         return;
       }
       if (rawSignalSum < 16) {
-        if (this.ytStreamFailed && !this.hasTabAudio && _mediaTime > 0.15) {
+        if (this.ytStreamFailed && !this.hasTabAudio) {
           this.reactiveClock += dt;
           this.fillYouTubeReactive(dt, sensitivity, this.reactiveClock);
         } else {

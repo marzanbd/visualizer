@@ -42,8 +42,6 @@ export function AuraApp() {
   );
   const [playlistDrawerOpen, setPlaylistDrawerOpen] = useState(false);
   const [playlistHintKey, setPlaylistHintKey] = useState(0);
-  const [ytStreamReady, setYtStreamReady] = useState(true);
-  const ytStreamReadyRef = useRef(true);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const playerRef = useRef<any>(null);
@@ -52,6 +50,7 @@ export function AuraApp() {
   const busySafetyTimerRef = useRef<number | null>(null);
   const loadedPlaylistRef = useRef<string | null>(null);
   const lastSyncedVideoIdRef = useRef<string | null>(null);
+  const lockedIframeUrlRef = useRef<{ key: string; url: string }>({ key: "", url: "" });
 
   const source = useAuraStore((s) => s.source);
   const playing = useAuraStore((s) => s.playing);
@@ -332,12 +331,11 @@ export function AuraApp() {
 
       setBusy(true);
       setError(null);
-      markTransitioning(4500);
-      scheduleBusySafetyClear(5500);
+      markTransitioning(4000);
+      scheduleBusySafetyClear(5000);
       loadedPlaylistRef.current = null;
+      lockedIframeUrlRef.current = { key: "", url: "" };
       setPlaylistDrawerOpen(false);
-      ytStreamReadyRef.current = false;
-      setYtStreamReady(false);
       engine.setYoutubeIframePlaying(false);
 
       const immediateVid = linkMode === "playlist" ? null : extractVideoId(url);
@@ -349,7 +347,6 @@ export function AuraApp() {
       useAuraStore.getState().setQueueIndex(0);
       setCurrentTime(0);
 
-      let initialStreamPromise: Promise<void> | null = null;
       if (immediateVid && !immediateList) {
         const preferredMode = useAuraStore.getState().ytMode || "music";
         const fastUrl = `https://www.youtube.com/watch?v=${immediateVid}`;
@@ -359,10 +356,11 @@ export function AuraApp() {
         setSource("youtube");
         setPlaying(true);
         setPanel("none");
-        initialStreamPromise = engine.loadYoutube(fastUrl);
+        void engine.loadYoutube(fastUrl);
         engine.setVolume(useAuraStore.getState().volume);
+        engine.play();
       } else if (immediateVid) {
-        initialStreamPromise = engine.loadYoutube(`https://www.youtube.com/watch?v=${immediateVid}`);
+        void engine.loadYoutube(`https://www.youtube.com/watch?v=${immediateVid}`);
       }
 
       try {
@@ -437,15 +435,9 @@ export function AuraApp() {
           setPlaylistHintKey((k) => k + 1);
         }
 
-        if (initialStreamPromise && resolvedVid === immediateVid) {
-          await initialStreamPromise;
-        } else {
-          await engine.loadYoutube(targetUrl);
-        }
+        await engine.loadYoutube(targetUrl);
         engine.setVolume(useAuraStore.getState().volume);
         engine.play();
-        ytStreamReadyRef.current = true;
-        setYtStreamReady(true);
 
         const internal = playerRef.current?.getInternalPlayer?.();
         if (internal) {
@@ -460,8 +452,6 @@ export function AuraApp() {
           } catch {}
         }
       } catch (err) {
-        ytStreamReadyRef.current = true;
-        setYtStreamReady(true);
         clearTransitioning();
         setBusy(false);
         setError(
@@ -525,27 +515,35 @@ export function AuraApp() {
       const internal = playerRef.current?.getInternalPlayer?.();
       if (!internal) return;
 
-      syncIframeVolume(useAuraStore.getState().volume);
+      const s = useAuraStore.getState();
+      syncIframeVolume(s.volume);
+
+      const pState = internal.getPlayerState?.();
+      if (s.playing && pState === 1) {
+        engine.setYoutubeIframePlaying(true, Number(internal.getCurrentTime?.() || 0));
+      }
 
       const videoData = internal.getVideoData?.() as
         | { video_id?: string; title?: string; author?: string }
         | undefined;
       const dur = Number(internal.getDuration?.() || 0);
 
+      // Ignore stale track metadata while the YouTube IFrame is still switching tracks
+      if (
+        isTransitioningRef.current &&
+        lastSyncedVideoIdRef.current &&
+        videoData?.video_id &&
+        videoData.video_id !== lastSyncedVideoIdRef.current
+      ) {
+        return;
+      }
+
       if (videoData?.video_id) {
-        const s = useAuraStore.getState();
         const videoChanged = videoData.video_id !== lastSyncedVideoIdRef.current;
         if (videoChanged) {
           lastSyncedVideoIdRef.current = videoData.video_id;
-          engine.setYoutubeIframePlaying(false);
-          void engine
-            .loadYoutube(`https://www.youtube.com/watch?v=${videoData.video_id}`)
-            .then(() => {
-              const pState = internal.getPlayerState?.();
-              if (pState === 1) {
-                engine.setYoutubeIframePlaying(true, Number(internal.getCurrentTime?.() || 0));
-              }
-            });
+          engine.setYoutubeIframePlaying(pState === 1, Number(internal.getCurrentTime?.() || 0));
+          void engine.loadYoutube(`https://www.youtube.com/watch?v=${videoData.video_id}`);
         }
         const nextTitle = videoData.title || s.fileName || "YouTube Track";
         const nextArtist = videoData.author || s.artist || "YouTube";
@@ -564,7 +562,11 @@ export function AuraApp() {
       if (activeListId && Array.isArray(playlistIds) && playlistIds.length > 1) {
         const currentQueue = state.queue;
         const currentPlaylistIdx = Math.max(0, Number(internal.getPlaylistIndex?.() ?? 0));
-        if (state.queueIndex !== currentPlaylistIdx) {
+        if (
+          !isTransitioningRef.current &&
+          state.queueIndex !== currentPlaylistIdx &&
+          (!videoData?.video_id || playlistIds[currentPlaylistIdx] === videoData.video_id)
+        ) {
           setQueueIndex(currentPlaylistIdx);
           const nextVid = playlistIds[currentPlaylistIdx + 1];
           if (nextVid) {
@@ -579,20 +581,28 @@ export function AuraApp() {
               prewarmYouTubeStream(`https://www.youtube.com/watch?v=${playlistIds[i]}`);
             }
           }
-          const initialItems: PlaylistItem[] = playlistIds.map((vid, idx) => ({
-            id: vid,
-            url: `https://www.youtube.com/watch?v=${vid}`,
-            title:
-              idx === currentPlaylistIdx && videoData?.title
-                ? videoData.title
-                : `Track ${idx + 1}`,
-            thumbnail: getThumbnailForVideoId(vid, false),
-            artist:
-              idx === currentPlaylistIdx && videoData?.author
-                ? videoData.author
-                : "YouTube Playlist",
-            duration: idx === currentPlaylistIdx && dur > 0 ? dur : 0,
-          }));
+          const existingById = new Map(currentQueue.map((item) => [item.id, item]));
+          const initialItems: PlaylistItem[] = playlistIds.map((vid, idx) => {
+            const existing = existingById.get(vid);
+            return {
+              id: vid,
+              url: `https://www.youtube.com/watch?v=${vid}`,
+              title:
+                idx === currentPlaylistIdx && videoData?.title
+                  ? videoData.title
+                  : existing?.title && !existing.title.startsWith("Track ")
+                    ? existing.title
+                    : `Track ${idx + 1}`,
+              thumbnail: existing?.thumbnail || getThumbnailForVideoId(vid, false),
+              artist:
+                idx === currentPlaylistIdx && videoData?.author
+                  ? videoData.author
+                  : existing?.artist && existing.artist !== "YouTube Playlist"
+                    ? existing.artist
+                    : "YouTube Playlist",
+              duration: idx === currentPlaylistIdx && dur > 0 ? dur : existing?.duration || 0,
+            };
+          });
           state.setQueue(initialItems);
           hydratePlaylistQueueMeta(playlistIds);
         } else if (
@@ -646,6 +656,7 @@ export function AuraApp() {
     clearTransitioning();
     loadedPlaylistRef.current = null;
     lastSyncedVideoIdRef.current = null;
+    lockedIframeUrlRef.current = { key: "", url: "" };
     engine.stopToIdle();
     resetPlayback();
     setSource("idle");
@@ -666,57 +677,63 @@ export function AuraApp() {
         prewarmYouTubeStream(nextItem.url);
       }
 
-      markTransitioning(3800);
-      setError(null);
-      engine.setYoutubeIframePlaying(false);
-      const vid = extractVideoId(item.url);
+      const vid =
+        extractVideoId(item.url) || (item.id && item.id.length === 11 ? item.id : null);
       if (vid) {
         lastSyncedVideoIdRef.current = vid;
       }
 
-      const internal = playerRef.current?.getInternalPlayer?.();
-      const currentPlaylist = internal?.getPlaylist?.();
-      if (
-        Array.isArray(currentPlaylist) &&
-        currentPlaylist.length > 1 &&
-        typeof internal?.playVideoAt === "function"
-      ) {
-        try {
-          setBusy(true);
-          scheduleBusySafetyClear(4500);
-          setQueueIndex(idx);
-          setCurrentTime(0);
-          setFileMeta(item.title, item.duration || 0, item.thumbnail, item.artist);
-          setPlaying(true);
-          try {
-            internal.pauseVideo?.();
-          } catch {}
-          await engine.loadYoutube(item.url);
-          engine.play();
-          internal.playVideoAt(idx);
-          return;
-        } catch {
-          // Fall through to URL switch
-        }
-      }
-
+      markTransitioning(2800);
       setBusy(true);
-      scheduleBusySafetyClear(4500);
-      ytStreamReadyRef.current = false;
-      setYtStreamReady(false);
-      try {
-        setQueueIndex(idx);
-        setCurrentTime(0);
+      scheduleBusySafetyClear(3500);
+      setError(null);
+      setQueueIndex(idx);
+      setCurrentTime(0);
+      setFileMeta(item.title, item.duration || 0, item.thumbnail, item.artist);
+      setSource("youtube");
+      setPlaying(true);
+      engine.setYoutubeIframePlaying(false);
+
+      const internal = playerRef.current?.getInternalPlayer?.();
+      if (internal) {
+        try {
+          syncIframeVolume(state.volume);
+          const currentPlaylist = internal.getPlaylist?.();
+          if (
+            Array.isArray(currentPlaylist) &&
+            currentPlaylist.length > idx &&
+            (!vid || currentPlaylist[idx] === vid) &&
+            typeof internal.playVideoAt === "function"
+          ) {
+            internal.playVideoAt(idx);
+          } else if (vid && typeof internal.loadVideoById === "function") {
+            internal.loadVideoById(vid);
+          } else if (
+            Array.isArray(currentPlaylist) &&
+            currentPlaylist.length > idx &&
+            typeof internal.playVideoAt === "function"
+          ) {
+            internal.playVideoAt(idx);
+          } else {
+            const currentMode = state.ytMode || "music";
+            setYtState(currentMode, item.url);
+          }
+        } catch {
+          if (vid && typeof internal.loadVideoById === "function") {
+            try {
+              internal.loadVideoById(vid);
+            } catch {}
+          }
+        }
+      } else {
         const currentMode = state.ytMode || "music";
         setYtState(currentMode, item.url);
-        setFileMeta(item.title, item.duration || 0, item.thumbnail, item.artist);
-        setSource("youtube");
-        setPlaying(true);
+      }
+
+      try {
         await engine.loadYoutube(item.url);
-        engine.setVolume(state.volume);
+        engine.setVolume(useAuraStore.getState().volume);
         engine.play();
-        ytStreamReadyRef.current = true;
-        setYtStreamReady(true);
         const curInternal = playerRef.current?.getInternalPlayer?.();
         if (curInternal) {
           try {
@@ -724,18 +741,15 @@ export function AuraApp() {
             if (pState === 1) {
               setBusy(false);
               engine.setYoutubeIframePlaying(true, Number(curInternal.getCurrentTime?.() || 0));
-            } else {
+            } else if (pState === 2 || pState === 5) {
               curInternal.playVideo?.();
             }
           } catch {}
         }
       } catch (err) {
-        ytStreamReadyRef.current = true;
-        setYtStreamReady(true);
         clearTransitioning();
         setBusy(false);
         setError(err instanceof Error ? err.message : String(err));
-        setPlaying(false);
       }
     },
     [
@@ -751,6 +765,7 @@ export function AuraApp() {
       setQueueIndex,
       setSource,
       setYtState,
+      syncIframeVolume,
     ]
   );
 
@@ -760,14 +775,20 @@ export function AuraApp() {
 
   // Poll YouTube player while in playlist mode to keep track index & metadata synced
   useEffect(() => {
-    if (source !== "youtube" || !activePlaylistId) return;
+    if (source !== "youtube" || !isPlaylistMode) return;
     const interval = setInterval(() => {
       syncFromYouTubeIframe();
     }, 600);
     return () => clearInterval(interval);
-  }, [activePlaylistId, source, syncFromYouTubeIframe]);
+  }, [isPlaylistMode, source, syncFromYouTubeIframe]);
 
   const onNext = useCallback(() => {
+    const state = useAuraStore.getState();
+    if (state.queue.length > 1) {
+      const nextIdx = (state.queueIndex + 1) % state.queue.length;
+      void playQueueTrack(nextIdx);
+      return;
+    }
     const internal = playerRef.current?.getInternalPlayer?.();
     const playlist = internal?.getPlaylist?.();
     if (Array.isArray(playlist) && playlist.length > 1) {
@@ -778,17 +799,20 @@ export function AuraApp() {
         return;
       } catch {}
     }
-    if (queue.length > 1) {
-      const nextIdx = (queueIndex + 1) % queue.length;
-      void playQueueTrack(nextIdx);
-    } else if (source === "youtube" || source === "file") {
+    if (source === "youtube" || source === "file") {
       playerRef.current?.seekTo?.(0, "fraction");
       engine.seek(0);
       setCurrentTime(0);
     }
-  }, [queue.length, queueIndex, playQueueTrack, source, engine, markTransitioning, setPlaying, setCurrentTime]);
+  }, [playQueueTrack, source, engine, markTransitioning, setPlaying, setCurrentTime]);
 
   const onPrev = useCallback(() => {
+    const state = useAuraStore.getState();
+    if (state.queue.length > 1) {
+      const prevIdx = (state.queueIndex - 1 + state.queue.length) % state.queue.length;
+      void playQueueTrack(prevIdx);
+      return;
+    }
     const internal = playerRef.current?.getInternalPlayer?.();
     const playlist = internal?.getPlaylist?.();
     if (Array.isArray(playlist) && playlist.length > 1) {
@@ -799,15 +823,12 @@ export function AuraApp() {
         return;
       } catch {}
     }
-    if (queue.length > 1) {
-      const prevIdx = (queueIndex - 1 + queue.length) % queue.length;
-      void playQueueTrack(prevIdx);
-    } else if (source === "youtube" || source === "file") {
+    if (source === "youtube" || source === "file") {
       playerRef.current?.seekTo?.(0, "fraction");
       engine.seek(0);
       setCurrentTime(0);
     }
-  }, [queue.length, queueIndex, playQueueTrack, source, engine, markTransitioning, setPlaying, setCurrentTime]);
+  }, [playQueueTrack, source, engine, markTransitioning, setPlaying, setCurrentTime]);
 
   useEffect(() => {
     const handlePlayNext = () => {
@@ -902,11 +923,11 @@ export function AuraApp() {
     return () => window.removeEventListener("keydown", onKey);
   }, [onFullscreen, onPlayPause, setMode, setPanel, source, startDemo, startMic]);
 
-  // Do NOT include &list= in cleanIframeUrl when activeVideoId is present,
+  // Do NOT include &list= in rawIframeUrl when activeVideoId is present,
   // because react-player's getID(url) returns null if url contains list=,
   // which prevents YT.Player from receiving a valid videoId on init!
   // Instead, pass list & listType via config.youtube.playerVars and loadPlaylist.
-  const cleanIframeUrl = activeVideoId
+  const rawIframeUrl = activeVideoId
     ? `https://www.youtube.com/watch?v=${activeVideoId}`
     : activePlaylistId
       ? `https://www.youtube.com/playlist?list=${activePlaylistId}`
@@ -914,7 +935,17 @@ export function AuraApp() {
 
   const playerInstanceKey = activePlaylistId
     ? `playlist-${activePlaylistId}`
-    : `video-${activeVideoId || "single"}`;
+    : isPlaylistMode
+      ? "playlist-queue"
+      : `video-${activeVideoId || "single"}`;
+
+  if (
+    lockedIframeUrlRef.current.key !== playerInstanceKey ||
+    !lockedIframeUrlRef.current.url
+  ) {
+    lockedIframeUrlRef.current = { key: playerInstanceKey, url: rawIframeUrl };
+  }
+  const cleanIframeUrl = lockedIframeUrlRef.current.url;
 
   const renderVisualizerNode = (isFooter: boolean) => (
     <div
@@ -1105,7 +1136,7 @@ export function AuraApp() {
                     key={playerInstanceKey}
                     ref={playerRef}
                     url={cleanIframeUrl}
-                    playing={playing && ytStreamReady}
+                    playing={playing}
                     muted={volume <= 0.001}
                     volume={volume}
                     progressInterval={200}
@@ -1116,7 +1147,7 @@ export function AuraApp() {
                     config={{
                       youtube: {
                         playerVars: {
-                          autoplay: 0,
+                          autoplay: 1,
                           mute: volume <= 0.001 ? 1 : 0,
                           cc_load_policy: 0,
                           hl: "en",
@@ -1124,7 +1155,7 @@ export function AuraApp() {
                           rel: 0,
                           modestbranding: 1,
                           disablekb: 1,
-                          ...(activePlaylistId
+                          ...(activePlaylistId && !activePlaylistId.startsWith("RD")
                             ? {
                                 listType: "playlist",
                                 list: activePlaylistId,
@@ -1138,7 +1169,11 @@ export function AuraApp() {
                       const internal = playerRef.current?.getInternalPlayer?.();
                       if (internal) {
                         syncIframeVolume(useAuraStore.getState().volume);
-                        if (activePlaylistId && loadedPlaylistRef.current !== activePlaylistId) {
+                        if (
+                          activePlaylistId &&
+                          !activePlaylistId.startsWith("RD") &&
+                          loadedPlaylistRef.current !== activePlaylistId
+                        ) {
                           loadedPlaylistRef.current = activePlaylistId;
                           try {
                             const cur = internal.getPlaylist?.();
@@ -1149,22 +1184,17 @@ export function AuraApp() {
                                 listType: "playlist",
                                 index: Math.max(0, useAuraStore.getState().queueIndex),
                               });
-                              if (!ytStreamReadyRef.current) {
-                                internal.pauseVideo?.();
-                              }
-                            } else if (ytStreamReadyRef.current && useAuraStore.getState().playing) {
+                            } else if (useAuraStore.getState().playing) {
                               internal.playVideo?.();
                             }
                           } catch {}
-                        } else if (ytStreamReadyRef.current && useAuraStore.getState().playing) {
+                        } else if (useAuraStore.getState().playing) {
                           try {
                             internal.playVideo?.();
                           } catch {}
                         }
                       }
-                      if (ytStreamReadyRef.current) {
-                        setBusy(false);
-                      }
+                      setBusy(false);
                       syncFromYouTubeIframe();
                     }}
                     onStart={() => {
@@ -1172,14 +1202,6 @@ export function AuraApp() {
                       syncFromYouTubeIframe();
                     }}
                     onPlay={() => {
-                      const internal = playerRef.current?.getInternalPlayer?.();
-                      if (!ytStreamReadyRef.current) {
-                        try {
-                          internal?.pauseVideo?.();
-                          internal?.seekTo?.(0, true);
-                        } catch {}
-                        return;
-                      }
                       clearTransitioning();
                       setBusy(false);
                       setPlaying(true);
@@ -1189,11 +1211,7 @@ export function AuraApp() {
                       syncFromYouTubeIframe();
                     }}
                     onPause={() => {
-                      if (
-                        !ytStreamReadyRef.current ||
-                        isTransitioningRef.current ||
-                        useAuraStore.getState().busy
-                      ) {
+                      if (isTransitioningRef.current || useAuraStore.getState().busy) {
                         return;
                       }
                       const internal = playerRef.current?.getInternalPlayer?.();
@@ -1209,22 +1227,21 @@ export function AuraApp() {
                       engine.setYoutubeIframePlaying(false);
                     }}
                     onBufferEnd={() => {
-                      if (ytStreamReadyRef.current) {
-                        setBusy(false);
-                        const internal = playerRef.current?.getInternalPlayer?.();
-                        if (internal?.getPlayerState?.() === 1) {
-                          engine.setYoutubeIframePlaying(
-                            true,
-                            Number(playerRef.current?.getCurrentTime?.() || 0)
-                          );
-                        }
+                      setBusy(false);
+                      const internal = playerRef.current?.getInternalPlayer?.();
+                      if (internal?.getPlayerState?.() === 1) {
+                        engine.setYoutubeIframePlaying(
+                          true,
+                          Number(playerRef.current?.getCurrentTime?.() || 0)
+                        );
                       }
                     }}
                     onProgress={(p: { playedSeconds: number }) => {
                       setCurrentTime(p.playedSeconds);
                       const s = useAuraStore.getState();
                       const internal = playerRef.current?.getInternalPlayer?.();
-                      if (ytStreamReadyRef.current && s.playing && internal?.getPlayerState?.() === 1) {
+                      const pState = internal?.getPlayerState?.();
+                      if (s.playing && (pState === 1 || p.playedSeconds > 0)) {
                         engine.setYoutubeIframePlaying(true, p.playedSeconds);
                       }
                       engine.syncYoutubeClock(p.playedSeconds, s.playing);
@@ -1246,18 +1263,17 @@ export function AuraApp() {
                       setBusy(false);
                     }}
                     onEnded={() => {
-                      const internal = playerRef.current?.getInternalPlayer?.();
-                      const playlist = internal?.getPlaylist?.();
-                      if (Array.isArray(playlist) && playlist.length > 1) {
-                        markTransitioning(2500);
-                        syncFromYouTubeIframe();
-                        return;
-                      }
                       const state = useAuraStore.getState();
                       if (state.queue.length > 1) {
                         window.dispatchEvent(new CustomEvent("play-next-track"));
                       } else {
-                        setPlaying(false);
+                        const internal = playerRef.current?.getInternalPlayer?.();
+                        const playlist = internal?.getPlaylist?.();
+                        if (Array.isArray(playlist) && playlist.length > 1) {
+                          syncFromYouTubeIframe();
+                        } else {
+                          setPlaying(false);
+                        }
                       }
                     }}
                   />
