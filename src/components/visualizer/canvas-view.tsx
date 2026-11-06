@@ -64,29 +64,35 @@ export function CanvasView({
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       clock += dt;
-      const s = useAuraStore.getState();
-      const activeTheme = themeById(s.themeId);
-      const parent = canvas.parentElement;
-      const w = Math.max(1, parent?.clientWidth || window.innerWidth);
-      const h = Math.max(1, parent?.clientHeight || window.innerHeight);
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      try {
+        const s = useAuraStore.getState();
+        const activeTheme = themeById(s.themeId);
+        const parent = canvas.parentElement;
+        const w = Math.max(1, parent?.clientWidth || window.innerWidth);
+        const h = Math.max(1, parent?.clientHeight || window.innerHeight);
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
 
-      // Synchronously resize right before drawing in the same animation frame
-      syncCanvasSize(w, h, dpr, activeTheme.bg);
+        // Synchronously resize right before drawing in the same animation frame
+        syncCanvasSize(w, h, dpr, activeTheme.bg);
 
-      engine.sample(dt, s.sensitivity, clock, s.playing, s.currentTime, s.volume);
-      renderFrame(
-        ctx,
-        w,
-        h,
-        engine,
-        activeTheme,
-        s.mode,
-        dt,
-        draw,
-        isFooter
-      );
-      raf = requestAnimationFrame(loop);
+        engine.sample(dt, s.sensitivity, clock, s.playing, s.currentTime, s.volume);
+        renderFrame(
+          ctx,
+          w,
+          h,
+          engine,
+          activeTheme,
+          s.mode,
+          dt,
+          draw,
+          isFooter
+        );
+      } catch (err) {
+        console.error("[CanvasView] frame error:", err);
+      }
+      if (running) {
+        raf = requestAnimationFrame(loop);
+      }
     };
     raf = requestAnimationFrame(loop);
 

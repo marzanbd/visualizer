@@ -32,6 +32,7 @@ export type AuraState = {
   queueIndex: number;
   ytMode: "music" | "video" | null;
   ytUrl: string | null;
+  ytPlaylistId: string | null;
   tabAudioActive: boolean;
   splitRatio: number;
   setQueue: (queue: PlaylistItem[]) => void;
@@ -39,6 +40,7 @@ export type AuraState = {
   enqueue: (item: PlaylistItem) => void;
   setSource: (source: VizSource) => void;
   setYtState: (mode: "music" | "video" | null, url: string | null) => void;
+  setYtPlaylistId: (playlistId: string | null) => void;
   setPlaying: (playing: boolean) => void;
   setMode: (mode: VizMode) => void;
   setThemeId: (themeId: ThemeId) => void;
@@ -84,6 +86,7 @@ export const useAuraStore = create<AuraState>()(
       queueIndex: 0,
       ytMode: null,
       ytUrl: null,
+      ytPlaylistId: null,
       tabAudioActive: false,
       splitRatio: 48,
       setQueue: (queue) => set({ queue }),
@@ -91,6 +94,7 @@ export const useAuraStore = create<AuraState>()(
       enqueue: (item) => set((s) => ({ queue: [...s.queue, item] })),
       setSource: (source) => set({ source, error: null }),
       setYtState: (ytMode, ytUrl) => set({ ytMode, ytUrl }),
+      setYtPlaylistId: (ytPlaylistId) => set({ ytPlaylistId }),
       setPlaying: (playing) => set({ playing }),
       setMode: (mode) => set({ mode }),
       setThemeId: (themeId) => set({ themeId }),
@@ -117,6 +121,7 @@ export const useAuraStore = create<AuraState>()(
           queueIndex: 0,
           ytUrl: null,
           ytMode: null,
+          ytPlaylistId: null,
         }),
     }),
     {

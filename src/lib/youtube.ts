@@ -200,6 +200,21 @@ export async function resolveYouTubeClientMeta(
       }
     }
 
+    if (resolvedVideoId) {
+      try {
+        const firstMeta = await fetchVideoMetaById(resolvedVideoId);
+        if (firstMeta.title && firstMeta.title !== "YouTube Audio") {
+          title = firstMeta.title;
+        }
+        if (firstMeta.artist && firstMeta.artist !== "YouTube") {
+          artist = firstMeta.artist;
+        }
+        thumbnail = firstMeta.thumbnail || thumbnail;
+      } catch {
+        // Keep playlist-level metadata if first video lookup fails
+      }
+    }
+
     const canonicalUrl = resolvedVideoId
       ? `https://www.youtube.com/watch?v=${resolvedVideoId}&list=${playlistId}`
       : playlistUrl;
@@ -215,4 +230,23 @@ export async function resolveYouTubeClientMeta(
   }
 
   throw new Error("Invalid YouTube link. Please paste a valid video or playlist URL.");
+}
+
+const prewarmedVideoIds = new Set<string>();
+
+export function prewarmYouTubeStream(url: string) {
+  if (typeof window === "undefined") return;
+  if (
+    window.location.hostname.endsWith(".web.app") ||
+    window.location.hostname.endsWith(".firebaseapp.com")
+  ) {
+    return;
+  }
+  const vid = extractVideoId(url);
+  if (!vid || prewarmedVideoIds.has(vid)) return;
+  prewarmedVideoIds.add(vid);
+  const cleanUrl = `https://www.youtube.com/watch?v=${vid}`;
+  void fetch(`/api/youtube-stream?prewarm=1&url=${encodeURIComponent(cleanUrl)}`).catch(() => {
+    prewarmedVideoIds.delete(vid);
+  });
 }

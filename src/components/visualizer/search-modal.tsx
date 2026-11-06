@@ -3,6 +3,7 @@ import { AudioLines, Loader2, Mic, Upload, X, Youtube } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuraStore } from "@/lib/visualizer/store";
 import { themeById } from "@/lib/visualizer/themes";
+import { prewarmYouTubeStream } from "@/lib/youtube";
 
 export function SearchModal({
   isOpen,
@@ -30,13 +31,12 @@ export function SearchModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!url.trim()) return;
+    const submitted = url.trim();
     setLoading(true);
-    setTimeout(() => {
-      onPlay(url.trim(), linkMode);
-      setLoading(false);
-      setUrl("");
-      onClose();
-    }, 150);
+    setUrl("");
+    setLoading(false);
+    onClose();
+    onPlay(submitted, linkMode);
   };
 
   return (
@@ -90,7 +90,11 @@ export function SearchModal({
               placeholder="https://youtube.com/watch?v=... or playlist link"
               className="relative w-full rounded-2xl border border-white/15 bg-black/50 py-3.5 pl-12 pr-4 text-sm text-fg placeholder:text-muted/50 backdrop-blur-sm transition-all focus:border-white/35 focus:bg-black/70 focus:outline-none"
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setUrl(val);
+                prewarmYouTubeStream(val);
+              }}
               disabled={loading}
             />
           </div>

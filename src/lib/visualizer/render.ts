@@ -254,7 +254,7 @@ function drawSpectrum(
       }
 
       // Blend from base color up to high color at tip
-      const segCol = lerpColor(baseCol, theme.high, tipRatio * 0.65);
+      const segCol = mix3(baseCol, theme.high, tipRatio * 0.65);
       ctx.fillStyle = rgba(segCol, alpha);
       ctx.fillRect(x, -(segY + segH), colW, segH);
 
@@ -282,6 +282,9 @@ function drawSpectrum(
       ctx.shadowBlur = 0;
     }
   }
+
+  ctx.fillStyle = rgba(theme.mid, 0.28);
+  ctx.fillRect(-fieldW / 2, 0, fieldW, 1.2);
 }
 
 function drawOrbit(

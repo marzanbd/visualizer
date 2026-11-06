@@ -45,6 +45,7 @@ export const Route = createFileRoute("/api/youtube-meta")({
             noCheckCertificates: true,
             noWarnings: true,
             flatPlaylist: true,
+            extractorArgs: "youtube:player_client=ios,android",
           });
 
           const getBestThumb = (thumbArray: any[], fallback: string | null) => {

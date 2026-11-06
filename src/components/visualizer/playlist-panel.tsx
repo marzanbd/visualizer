@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { AudioLines, ListMusic, Music2, ChevronDown, ChevronUp, X } from "lucide-react";
+import { ArrowDown, AudioLines, ListMusic, Music2, ChevronDown, ChevronUp, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuraStore } from "@/lib/visualizer/store";
 
@@ -9,33 +9,42 @@ export function PlaylistPanel({
   onPrev,
   isOpen,
   onToggleOpen,
+  hintTrigger = 0,
 }: {
   onPlayQueueItem: (idx: number) => void;
   onNext: () => void;
   onPrev: () => void;
   isOpen?: boolean;
   onToggleOpen?: (open: boolean) => void;
+  hintTrigger?: number;
 }) {
   const queue = useAuraStore((s) => s.queue);
   const queueIndex = useAuraStore((s) => s.queueIndex);
   const playing = useAuraStore((s) => s.playing);
   const setQueue = useAuraStore((s) => s.setQueue);
   const setQueueIndex = useAuraStore((s) => s.setQueueIndex);
+  const setYtPlaylistId = useAuraStore((s) => s.setYtPlaylistId);
   const [internalCollapsed, setInternalCollapsed] = useState(true);
-  const [hintDismissed, setHintDismissed] = useState(true);
+  const [hintDismissed, setHintDismissed] = useState(false);
 
   const collapsed = isOpen !== undefined ? !isOpen : internalCollapsed;
 
+  // Show the animated arrow hint each time a new playlist link is loaded
   useEffect(() => {
-    const seen = localStorage.getItem("playlist-hint-seen");
-    setHintDismissed(!!seen);
-  }, []);
+    setHintDismissed(false);
+  }, [hintTrigger]);
+
+  // Dismiss hint automatically once the drawer is expanded
+  useEffect(() => {
+    if (!collapsed) {
+      setHintDismissed(true);
+    }
+  }, [collapsed]);
 
   const togglePlaylist = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     if (!hintDismissed) {
       setHintDismissed(true);
-      localStorage.setItem("playlist-hint-seen", "true");
     }
     const nextCollapsed = !collapsed;
     if (onToggleOpen) {
@@ -50,6 +59,7 @@ export function PlaylistPanel({
     const activeItem = queue[queueIndex];
     setQueue(activeItem ? [activeItem] : []);
     setQueueIndex(0);
+    setYtPlaylistId(null);
   };
 
   const currentTrack = queue[queueIndex];
@@ -61,17 +71,24 @@ export function PlaylistPanel({
         collapsed ? "translate-y-[calc(100%-4.5rem)]" : "translate-y-0"
       )}
     >
-      {/* Visual Indicator to click when collapsed (One-time) */}
+      {/* Animated Arrow & Callout Indicator pointing down to the Playlist bar when a playlist link is loaded */}
       {!hintDismissed && collapsed && (
-        <div className="absolute -top-[5.5rem] right-4 flex flex-col items-end animate-bounce pointer-events-none z-50">
-          <div className="relative rounded-2xl border border-accent/20 bg-black/80 px-5 py-3 text-sm font-medium text-white/90 shadow-[0_10px_40px_rgba(0,0,0,0.8)] backdrop-blur-2xl max-w-[240px] text-right leading-snug">
-            <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-accent/10 to-transparent opacity-50" />
-            <span className="relative z-10">
-              <strong className="text-accent">Up Next:</strong> Click here to explore your playlist and change tracks.
+        <div
+          onClick={togglePlaylist}
+          className="absolute bottom-full mb-1.5 right-4 sm:right-6 z-50 flex cursor-pointer flex-col items-end animate-bounce select-none"
+        >
+          <div className="relative rounded-2xl border border-accent/40 bg-black/90 px-4 py-3 text-xs sm:text-sm font-medium text-white shadow-[0_12px_40px_rgba(0,0,0,0.85),0_0_24px_rgba(var(--accent),0.25)] backdrop-blur-2xl max-w-[270px] text-right leading-snug transition-transform hover:scale-[1.02]">
+            <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-accent/15 to-transparent opacity-70" />
+            <span className="relative z-10 block">
+              <strong className="text-accent">
+                Playlist Ready {queue.length > 1 ? `(${queue.length} Songs)` : ""}:
+              </strong>{" "}
+              Click here to open your playlist and play any song.
             </span>
           </div>
-          <div className="mr-5 -mt-1">
-            <ChevronDown className="size-6 text-accent/80 drop-shadow-[0_0_8px_rgba(var(--accent),0.5)]" />
+          <div className="mr-12 mt-0.5 flex flex-col items-center">
+            <ArrowDown className="size-6 text-accent drop-shadow-[0_0_10px_rgba(var(--accent),0.8)]" />
+            <ChevronDown className="-mt-3 size-5 text-accent/80 drop-shadow-[0_0_8px_rgba(var(--accent),0.6)]" />
           </div>
         </div>
       )}

@@ -266,7 +266,7 @@ export function PlayerPanel({
 
           {/* Artwork View when in Audio mode — Sits at z-10 with pointer-events-none so player is hidden visually but stays 100% active to browser */}
           {(source !== "youtube" || ytMode !== "video") && (
-            <div className="absolute inset-0 z-10 size-full pointer-events-none">
+            <div className="absolute inset-0 z-10 size-full bg-bg pointer-events-none">
               {source === "youtube" && thumbnail ? (
                 <img
                   src={thumbnail}

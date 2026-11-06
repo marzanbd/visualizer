@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { AudioLines, Mic, Sparkles, Upload, Youtube } from "lucide-react";
+import { AudioLines, Mic, Upload, Youtube } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useAuraStore } from "@/lib/visualizer/store";
 import { THEMES, themeById } from "@/lib/visualizer/themes";
 import { MODES } from "@/lib/visualizer/types";
+import { prewarmYouTubeStream } from "@/lib/youtube";
 
 export function StartOverlay({
   onMic,
@@ -35,12 +36,11 @@ export function StartOverlay({
     >
       <div className="flex w-full flex-col items-center justify-center">
         <div
-          className="stagger-in inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3.5 py-1 text-[11px] font-mono uppercase tracking-[0.25em] text-fg/80 backdrop-blur-md"
+          className="stagger-in inline-flex items-center rounded-full border border-white/10 bg-white/5 px-3.5 py-1 text-[11px] font-mono uppercase tracking-[0.25em] text-fg/80 backdrop-blur-md"
           style={{
             boxShadow: `0 0 24px rgba(${activeTheme.glow.join(",")}, 0.18)`,
           }}
         >
-          <Sparkles className="size-3" style={{ color: activeTheme.accentHex }} />
           <span>Client-Side Audio Studio</span>
         </div>
 
@@ -73,7 +73,11 @@ export function StartOverlay({
                 type="text"
                 placeholder="Paste YouTube video or playlist link..."
                 value={ytUrl}
-                onChange={(e) => setYtUrl(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setYtUrl(val);
+                  prewarmYouTubeStream(val);
+                }}
                 className="h-12 flex-1 bg-transparent text-sm sm:text-base text-fg outline-none placeholder:text-muted/50"
                 disabled={busy}
               />

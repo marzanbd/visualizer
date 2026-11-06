@@ -1,4 +1,5 @@
 import type { VizSource } from "./types";
+import { extractVideoId } from "../youtube";
 
 const FFT_SIZE = 2048;
 const BAND_COUNT = 96;
@@ -43,6 +44,10 @@ export class AudioEngine {
   private ytBpm = 124;
   private reactiveClock = 0;
   private ytStreamFailed = false;
+  private currentYtVideoId: string | null = null;
+  private wantPlaying = false;
+  private ytIframePlaying = false;
+  private streamReadyWaiters: Array<() => void> = [];
   private onMeta: ((duration: number) => void) | null = null;
   private onTime: ((current: number, duration: number) => void) | null = null;
   private onEnded: (() => void) | null = null;
@@ -111,6 +116,31 @@ export class AudioEngine {
     return this.ctx;
   }
 
+  private flushStreamWaiters() {
+    if (this.streamReadyWaiters.length === 0) return;
+    const waiters = this.streamReadyWaiters.splice(0, this.streamReadyWaiters.length);
+    for (const resolve of waiters) {
+      resolve();
+    }
+  }
+
+  private waitForStreamReady(timeoutMs = 3800): Promise<void> {
+    if (this.ytStreamFailed || (this.mediaEl && this.mediaEl.readyState >= 2)) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve();
+      };
+      const timer = window.setTimeout(done, timeoutMs);
+      this.streamReadyWaiters.push(done);
+    });
+  }
+
   private ensureMediaElement() {
     if (!this.ctx) return null;
     if (!this.mediaEl) {
@@ -119,8 +149,18 @@ export class AudioEngine {
       el.playsInline = true;
       el.crossOrigin = "anonymous";
       el.addEventListener("loadedmetadata", () => {
-        if (el.duration && Number.isFinite(el.duration)) {
+        if (this.source === "file" && el.duration && Number.isFinite(el.duration)) {
           this.onMeta?.(el.duration);
+        }
+      });
+      el.addEventListener("loadeddata", () => {
+        if (this.source === "youtube") {
+          this.ytStreamActive = true;
+          this.ytStreamFailed = false;
+          this.flushStreamWaiters();
+          if (this.wantPlaying && this.ytIframePlaying && el.paused) {
+            void el.play().catch(() => {});
+          }
         }
       });
       el.addEventListener("canplay", () => {
@@ -128,6 +168,10 @@ export class AudioEngine {
           this.ytStreamActive = true;
           this.ytStreamFailed = false;
           this.onStreamStateChange?.(true);
+          this.flushStreamWaiters();
+          if (this.wantPlaying && this.ytIframePlaying && el.paused) {
+            void el.play().catch(() => {});
+          }
         }
       });
       el.addEventListener("playing", () => {
@@ -135,20 +179,24 @@ export class AudioEngine {
           this.ytStreamActive = true;
           this.ytStreamFailed = false;
           this.onStreamStateChange?.(true);
+          this.flushStreamWaiters();
         }
       });
       el.addEventListener("timeupdate", () => {
-        if (el.currentTime > 0) {
+        if (this.source === "file" && el.currentTime > 0) {
           this.onTime?.(el.currentTime, el.duration || 0);
         }
       });
       el.addEventListener("ended", () => {
-        this.onEnded?.();
+        if (this.source === "file") {
+          this.onEnded?.();
+        }
       });
       el.addEventListener("error", () => {
         if (this.source === "youtube") {
           this.ytStreamActive = false;
           this.ytStreamFailed = true;
+          this.flushStreamWaiters();
           try {
             el.pause();
             el.removeAttribute("src");
@@ -166,6 +214,10 @@ export class AudioEngine {
 
   setVolume(value: number) {
     if (!this.master || !this.ctx) return;
+    if (this.source === "youtube" || this.source === "mic") {
+      this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
+      return;
+    }
     const gain = value * value;
     this.master.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.03);
   }
@@ -207,36 +259,68 @@ export class AudioEngine {
     this.source = "file";
   }
 
-  async loadYoutube(ytUrl: string) {
+  async loadYoutube(ytUrl: string): Promise<void> {
     await this.ensureContext();
-    this.stopAllSources({ keepMaster: true, keepTabAudio: true });
     if (!this.ctx || !this.input || !this.master) {
       throw new Error("Audio is not available.");
     }
+
+    const vid = extractVideoId(ytUrl);
+    const cacheKey = vid || ytUrl.trim();
+    const cleanUrl = vid ? `https://www.youtube.com/watch?v=${vid}` : ytUrl.trim();
+
+    if (
+      this.source === "youtube" &&
+      this.currentYtVideoId === cacheKey &&
+      !this.ytStreamFailed &&
+      this.mediaEl?.src
+    ) {
+      this.reconnectMaster();
+      this.master.gain.setValueAtTime(0, this.ctx.currentTime);
+      this.mediaSource?.connect(this.input);
+      await this.waitForStreamReady(3800);
+      if (this.wantPlaying && this.ytIframePlaying && this.mediaEl.paused) {
+        void this.mediaEl.play().catch(() => {});
+      }
+      return;
+    }
+
+    this.flushStreamWaiters();
+    this.stopAllSources({ keepMaster: true, keepTabAudio: true });
     this.reconnectMaster();
+    this.source = "youtube";
+    this.currentYtVideoId = cacheKey;
+    this.wantPlaying = true;
+    this.bands.fill(0);
+    this.peaks.fill(0);
+    this.bass = 0;
+    this.mids = 0;
+    this.treble = 0;
+    this.rms = 0;
+
+    // Silence master speaker output for YouTube so the YouTube IFrame is the single audible source
+    // while AnalyserNode (before master) still receives 100% of any FFT stream or tab audio.
+    this.master.gain.setValueAtTime(0, this.ctx.currentTime);
 
     let hash = 0;
-    for (let i = 0; i < ytUrl.length; i++) {
-      hash = (hash * 31 + ytUrl.charCodeAt(i)) | 0;
+    for (let i = 0; i < cleanUrl.length; i++) {
+      hash = (hash * 31 + cleanUrl.charCodeAt(i)) | 0;
     }
     this.ytTrackHash = Math.abs(hash) || 128;
     this.ytBpm = 112 + (this.ytTrackHash % 25);
     this.ytStreamActive = false;
 
-    const isLocalhost =
+    const isStaticHost =
       typeof window !== "undefined" &&
-      (window.location.hostname === "localhost" ||
-        window.location.hostname === "127.0.0.1");
+      (window.location.hostname.endsWith(".web.app") ||
+        window.location.hostname.endsWith(".firebaseapp.com"));
 
-    if (!isLocalhost) {
+    if (isStaticHost) {
       this.ytStreamFailed = true;
-      this.source = "youtube";
       this.onStreamStateChange?.(false);
       return;
     }
 
-    // Do NOT fire onStreamStateChange(false) while stream is loading,
-    // otherwise the YouTube IFrame will start playing for 2s and then get restarted!
     this.ytStreamFailed = false;
 
     const el = this.ensureMediaElement();
@@ -245,11 +329,68 @@ export class AudioEngine {
         URL.revokeObjectURL(this.objectUrl);
         this.objectUrl = null;
       }
-      el.src = `/api/youtube-stream?url=${encodeURIComponent(ytUrl)}`;
+      el.pause();
+      el.src = `/api/youtube-stream?url=${encodeURIComponent(cleanUrl)}`;
+      el.load();
       this.mediaSource?.connect(this.input);
+      await this.waitForStreamReady(3800);
+      if (this.wantPlaying && this.ytIframePlaying && el.paused) {
+        void el.play().catch(() => {});
+      }
     }
+  }
 
-    this.source = "youtube";
+  setYoutubeIframePlaying(playing: boolean, currentSeconds?: number) {
+    this.ytIframePlaying = playing;
+    if (this.source !== "youtube" || !this.mediaEl || this.ytStreamFailed) return;
+    if (!playing) {
+      if (!this.mediaEl.paused) {
+        this.mediaEl.pause();
+      }
+      return;
+    }
+    if (
+      typeof currentSeconds === "number" &&
+      Number.isFinite(this.mediaEl.duration) &&
+      this.mediaEl.duration > 0 &&
+      Math.abs(this.mediaEl.currentTime - currentSeconds) > 0.35
+    ) {
+      try {
+        this.mediaEl.currentTime = Math.min(currentSeconds, this.mediaEl.duration);
+      } catch {
+        // Ignore seek error while buffering
+      }
+    }
+    if (this.wantPlaying && this.mediaEl.paused && this.mediaEl.readyState >= 2) {
+      if (this.ctx?.state === "suspended") {
+        void this.ctx.resume();
+      }
+      void this.mediaEl.play().catch(() => {});
+    }
+  }
+
+  syncYoutubeClock(seconds: number, isPlaying: boolean) {
+    if (this.source !== "youtube" || !this.mediaEl || this.ytStreamFailed) return;
+    if (!isPlaying || !this.ytIframePlaying) {
+      if (!this.mediaEl.paused) {
+        this.mediaEl.pause();
+      }
+      return;
+    }
+    if (this.mediaEl.paused && this.mediaEl.readyState >= 2) {
+      void this.mediaEl.play().catch(() => {});
+    }
+    if (
+      Number.isFinite(this.mediaEl.duration) &&
+      this.mediaEl.duration > 0 &&
+      Math.abs(this.mediaEl.currentTime - seconds) > 0.45
+    ) {
+      try {
+        this.mediaEl.currentTime = Math.min(seconds, this.mediaEl.duration);
+      } catch {
+        // Ignore seek error while buffering
+      }
+    }
   }
 
   startYoutubeStreamFallback(ytUrl: string) {
@@ -371,19 +512,26 @@ export class AudioEngine {
   }
 
   play() {
-    if (this.source === "file" || this.source === "youtube") {
+    this.wantPlaying = true;
+    if (this.source === "file") {
       if (this.ctx?.state === "suspended") {
         void this.ctx.resume();
       }
-      void this.mediaEl?.play().catch(() => {
-        // Ignore if stream hasn't loaded yet or falls back to iframe
-      });
+      void this.mediaEl?.play().catch(() => {});
+    } else if (this.source === "youtube") {
+      if (this.ctx?.state === "suspended") {
+        void this.ctx.resume();
+      }
+      if (this.ytIframePlaying && this.mediaEl && this.mediaEl.readyState >= 2) {
+        void this.mediaEl.play().catch(() => {});
+      }
     } else if (this.source === "demo" && this.ctx?.state === "suspended") {
       void this.ctx.resume();
     }
   }
 
   pause() {
+    this.wantPlaying = false;
     if (this.source === "file" || this.source === "youtube") {
       this.mediaEl?.pause();
     } else if (this.source === "demo" && this.ctx) {
@@ -402,6 +550,10 @@ export class AudioEngine {
   }
 
   stopToIdle() {
+    this.wantPlaying = false;
+    this.ytIframePlaying = false;
+    this.currentYtVideoId = null;
+    this.flushStreamWaiters();
     this.stopAllSources({ keepMaster: false });
     this.source = "idle";
     this.ytStreamActive = false;
@@ -439,17 +591,22 @@ export class AudioEngine {
       rawSignalSum += this.freqBytes[k];
     }
 
-    if (this.source === "youtube" && rawSignalSum < 16) {
-      // While the direct audio stream is buffering during the first 1-2s, stay smoothly in idle
-      // instead of firing the procedural visualizer prematurely!
-      if (!this.ytStreamFailed || !isPlaying || volume <= 0.001) {
+    if (this.source === "youtube") {
+      if (!isPlaying || !this.ytIframePlaying || volume <= 0.001) {
         this.fillIdle(clock);
         this.decayPeaks(dt);
         return;
       }
-      this.reactiveClock += dt;
-      this.fillYouTubeReactive(dt, sensitivity, this.reactiveClock);
-      return;
+      if (rawSignalSum < 16) {
+        if (this.ytStreamFailed && !this.hasTabAudio && _mediaTime > 0.15) {
+          this.reactiveClock += dt;
+          this.fillYouTubeReactive(dt, sensitivity, this.reactiveClock);
+        } else {
+          this.fillIdle(clock);
+          this.decayPeaks(dt);
+        }
+        return;
+      }
     }
 
     const n = this.freqBytes.length;
@@ -700,6 +857,7 @@ export class AudioEngine {
     keepMaster: boolean;
     keepTabAudio?: boolean;
   }) {
+    this.currentYtVideoId = null;
     this.mediaEl?.pause();
     try {
       this.mediaSource?.disconnect();

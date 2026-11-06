@@ -20,10 +20,11 @@ async function resolveDirectStreamUrl(ytUrl: string): Promise<string> {
     pending = (async () => {
       const directUrl = await youtubedl(cleanUrl, {
         getUrl: true,
-        format: "bestaudio/best",
+        format: "bestaudio[ext=m4a]/bestaudio/best",
         noWarnings: true,
         noCheckCertificates: true,
         noPlaylist: true,
+        extractorArgs: "youtube:player_client=android,ios;player_skip=webpage,configs",
       });
 
       if (!directUrl || typeof directUrl !== "string") {
@@ -59,6 +60,9 @@ export const Route = createFileRoute("/api/youtube-stream")({
 
         try {
           const directUrl = await resolveDirectStreamUrl(ytUrl);
+          if (url.searchParams.get("prewarm") === "1") {
+            return new Response("ok", { status: 200 });
+          }
 
           const range = request.headers.get("Range");
           const headers: Record<string, string> = {
