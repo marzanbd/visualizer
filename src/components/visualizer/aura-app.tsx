@@ -51,6 +51,7 @@ export function AuraApp() {
   const loadedPlaylistRef = useRef<string | null>(null);
   const lastSyncedVideoIdRef = useRef<string | null>(null);
   const lockedIframeUrlRef = useRef<{ key: string; url: string }>({ key: "", url: "" });
+  const consecutiveErrorsRef = useRef(0);
 
   const source = useAuraStore((s) => s.source);
   const playing = useAuraStore((s) => s.playing);
@@ -817,18 +818,15 @@ export function AuraApp() {
           if (
             Array.isArray(currentPlaylist) &&
             currentPlaylist.length > idx &&
-            (!vid || currentPlaylist[idx] === vid) &&
             typeof internal.playVideoAt === "function"
           ) {
             internal.playVideoAt(idx);
           } else if (vid && typeof internal.loadVideoById === "function") {
-            internal.loadVideoById(vid);
-          } else if (
-            Array.isArray(currentPlaylist) &&
-            currentPlaylist.length > idx &&
-            typeof internal.playVideoAt === "function"
-          ) {
-            internal.playVideoAt(idx);
+            try {
+              internal.loadVideoById({ videoId: vid, index: idx });
+            } catch {
+              internal.loadVideoById(vid);
+            }
           } else {
             const currentMode = state.ytMode || "music";
             setYtState(currentMode, item.url);
@@ -1091,8 +1089,12 @@ export function AuraApp() {
       {!isFooter && (
         <div
           className={cn(
-            "absolute inset-x-4 sm:inset-x-8 z-30 flex flex-col items-center justify-center gap-3 rounded-3xl bg-black/55 px-4 py-3.5 shadow-[0_12px_50px_rgba(0,0,0,0.75)] backdrop-blur-2xl border border-white/10 transition-all",
-            isPlaylistMode ? "bottom-[5.25rem]" : "bottom-6"
+            "absolute inset-x-4 sm:inset-x-8 z-30 flex flex-col items-center justify-center gap-3 rounded-3xl bg-black/55 px-4 py-3.5 shadow-[0_12px_50px_rgba(0,0,0,0.75)] backdrop-blur-2xl border border-white/10 transition-all duration-300",
+            isPlaylistMode
+              ? playlistDrawerOpen
+                ? "bottom-[calc(48%+0.75rem)]"
+                : "bottom-[4.75rem]"
+              : "bottom-6"
           )}
         >
           {/* Mode Tabs */}
@@ -1308,10 +1310,12 @@ export function AuraApp() {
                       syncFromYouTubeIframe();
                     }}
                     onStart={() => {
+                      consecutiveErrorsRef.current = 0;
                       syncIframeVolume(useAuraStore.getState().volume);
                       syncFromYouTubeIframe();
                     }}
                     onPlay={() => {
+                      consecutiveErrorsRef.current = 0;
                       setBusy(false);
                       setPlaying(true);
                       const curTime = Number(playerRef.current?.getCurrentTime?.() || 0);
@@ -1342,6 +1346,7 @@ export function AuraApp() {
                       setBusy(false);
                       const internal = playerRef.current?.getInternalPlayer?.();
                       if (internal?.getPlayerState?.() === 1) {
+                        consecutiveErrorsRef.current = 0;
                         engine.setYoutubeIframePlaying(
                           true,
                           Number(playerRef.current?.getCurrentTime?.() || 0)
@@ -1371,13 +1376,49 @@ export function AuraApp() {
                       }
                     }}
                     onError={(err: any) => {
+                      console.warn("[Aura] YouTube player error:", err);
                       clearTransitioning();
                       setBusy(false);
-                      if (err === 150 || err === 101) {
+                      const s = useAuraStore.getState();
+                      const hasQueue = s.queue.length > 1 || Boolean(s.ytPlaylistId);
+
+                      consecutiveErrorsRef.current += 1;
+
+                      if (err === 150 || err === 101 || err === 100 || err === 2) {
+                        if (hasQueue && consecutiveErrorsRef.current <= Math.min(8, s.queue.length)) {
+                          const badTitle = s.queue[s.queueIndex]?.title || "Current song";
+                          setError(
+                            `"${badTitle}" has embedding restricted by YouTube. Auto-skipping to next song...`
+                          );
+                          setTimeout(() => {
+                            setError(null);
+                            onNext();
+                          }, 1200);
+                          return;
+                        }
+                        if (hasQueue) {
+                          setError("Multiple tracks in this playlist have embedding disabled by YouTube.");
+                          setPlaying(false);
+                          return;
+                        }
                         setError(
-                          "This track has embedding disabled by its YouTube owner. Please try another song."
+                          "This track has embedding disabled by its YouTube owner. Please try another song or search for an alternate upload."
                         );
+                        setPlaying(false);
+                        return;
                       }
+
+                      if (hasQueue && consecutiveErrorsRef.current <= Math.min(8, s.queue.length)) {
+                        setError("Playback error on this track. Skipping to next song...");
+                        setTimeout(() => {
+                          setError(null);
+                          onNext();
+                        }, 1200);
+                        return;
+                      }
+
+                      setError("Could not play this video. Please try another link.");
+                      setPlaying(false);
                     }}
                     onEnded={() => {
                       const state = useAuraStore.getState();

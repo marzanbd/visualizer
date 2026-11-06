@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ArrowDown, AudioLines, ListMusic, Music2, ChevronDown, ChevronUp, X } from "lucide-react";
+import { ArrowDown, AudioLines, ListMusic, Music2, ChevronDown, ChevronUp, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuraStore } from "@/lib/visualizer/store";
 
@@ -67,8 +67,9 @@ export function PlaylistPanel({
   return (
     <div
       className={cn(
-        "absolute inset-x-0 bottom-0 z-50 flex h-full w-full flex-col bg-bg/85 backdrop-blur-2xl border-t border-white/10 shadow-[0_-10px_40px_rgba(0,0,0,0.5)] transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
-        collapsed ? "translate-y-[calc(100%-4.5rem)]" : "translate-y-0"
+        "absolute inset-x-0 bottom-0 z-40 flex w-full flex-col bg-bg/90 backdrop-blur-2xl border-t border-white/15 shadow-[0_-15px_50px_rgba(0,0,0,0.8)] transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
+        "h-[48%] max-h-[48%]",
+        collapsed ? "translate-y-[calc(100%-4rem)]" : "translate-y-0"
       )}
     >
       {/* Animated Arrow & Callout Indicator pointing down to the Playlist bar when a playlist link is loaded */}
@@ -95,15 +96,15 @@ export function PlaylistPanel({
 
       {/* Header (Always Visible) */}
       <div
-        className="relative z-20 flex h-[4.5rem] shrink-0 items-center justify-between px-6 cursor-pointer hover:bg-white/[0.02] transition-colors"
+        className="relative z-20 flex h-16 shrink-0 items-center justify-between px-5 sm:px-6 cursor-pointer hover:bg-white/[0.03] transition-colors"
         onClick={togglePlaylist}
       >
-        <div className="flex items-center gap-4 flex-1 min-w-0">
-          <div className="flex size-10 items-center justify-center rounded-lg bg-accent/10 shrink-0">
-            <ListMusic className="size-5 text-accent" />
+        <div className="flex items-center gap-3.5 flex-1 min-w-0">
+          <div className="flex size-9 items-center justify-center rounded-lg bg-accent/10 shrink-0">
+            <ListMusic className="size-4 text-accent" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-xs font-medium tracking-widest text-accent uppercase opacity-80">
+            <h3 className="text-[11px] font-medium tracking-widest text-accent uppercase opacity-80">
               Up Next
             </h3>
             <p className="truncate text-sm font-semibold text-fg">
@@ -113,8 +114,8 @@ export function PlaylistPanel({
         </div>
 
         {/* Header Controls */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 mr-1">
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 mr-0.5">
             <span className="text-xs font-mono font-medium text-accent">{queueIndex + 1}</span>
             <span className="text-[10px] text-muted/50">/</span>
             <span className="text-[10px] font-mono text-muted">{queue.length}</span>
@@ -122,27 +123,40 @@ export function PlaylistPanel({
 
           <button
             type="button"
+            onClick={clearPlaylistToSingle}
+            title="Clear Queue & Keep Current Song"
+            aria-label="Clear Queue"
+            className="flex size-8 items-center justify-center rounded-full bg-white/5 text-muted/60 transition-all hover:bg-danger/20 hover:text-danger hover:scale-105 active:scale-95"
+          >
+            <Trash2 className="size-3.5" />
+          </button>
+
+          <button
+            type="button"
             onClick={togglePlaylist}
             title={collapsed ? "Expand Playlist" : "Collapse Playlist"}
+            aria-label={collapsed ? "Expand Playlist" : "Collapse Playlist"}
             className={cn(
-              "flex size-9 items-center justify-center rounded-full transition-all hover:scale-105 active:scale-95",
+              "flex size-8 items-center justify-center rounded-full transition-all hover:scale-105 active:scale-95",
               collapsed && !hintDismissed
                 ? "bg-accent text-bg shadow-[0_0_20px_rgba(var(--accent),0.5)] animate-pulse"
-                : "bg-white/5 text-muted hover:bg-white/10 hover:text-fg"
+                : "bg-white/5 text-muted hover:bg-white/15 hover:text-fg"
             )}
           >
             {collapsed ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
           </button>
 
-          <button
-            type="button"
-            onClick={clearPlaylistToSingle}
-            title="Clear Playlist & Keep Current Song"
-            aria-label="Clear Playlist"
-            className="flex size-9 items-center justify-center rounded-full bg-white/5 text-muted transition-all hover:bg-danger/20 hover:text-danger hover:scale-105 active:scale-95"
-          >
-            <X className="size-4" />
-          </button>
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={togglePlaylist}
+              title="Close Playlist View"
+              aria-label="Close Playlist View"
+              className="flex size-8 items-center justify-center rounded-full bg-white/5 text-muted transition-all hover:bg-white/15 hover:text-fg hover:scale-105 active:scale-95"
+            >
+              <X className="size-4" />
+            </button>
+          )}
         </div>
       </div>
 
