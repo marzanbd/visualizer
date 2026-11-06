@@ -275,7 +275,7 @@ export function PlayerPanel({
             <div
               className={cn(
                 "absolute inset-0 size-full",
-                ytMode === "video" ? "z-20" : "z-0"
+                ytMode === "video" ? "z-20 pointer-events-auto" : "z-0 pointer-events-none"
               )}
             >
               {renderPlayer()}
@@ -307,12 +307,32 @@ export function PlayerPanel({
             </div>
           )}
 
-          {/* Click overlay to toggle play/pause */}
-          <div
-            className="absolute inset-0 z-30 cursor-pointer"
-            onClick={onPlayPause}
-            title={playing ? "Click to pause" : "Click to play"}
-          />
+          {/* Click overlay to toggle play/pause in Audio mode */}
+          {ytMode !== "video" && (
+            <div
+              className="absolute inset-0 z-30 cursor-pointer"
+              onClick={onPlayPause}
+              title={playing ? "Click to pause" : "Click to play"}
+            />
+          )}
+
+          {/* Prominent Play overlay when paused or blocked by browser autoplay policy */}
+          {source === "youtube" && !playing && !busy && (
+            <div
+              onClick={onPlayPause}
+              className="absolute inset-0 z-30 flex cursor-pointer flex-col items-center justify-center bg-black/55 backdrop-blur-[2px] transition-all hover:bg-black/45"
+            >
+              <div
+                className="flex size-18 items-center justify-center rounded-full shadow-[0_0_30px_rgba(0,0,0,0.8)] transition-transform hover:scale-110 active:scale-95"
+                style={{ backgroundColor: activeTheme.accentHex }}
+              >
+                <Play className="ml-1 size-8 text-black fill-current" />
+              </div>
+              <p className="mt-3 text-xs font-bold uppercase tracking-widest text-white drop-shadow-md">
+                Click to Play
+              </p>
+            </div>
+          )}
 
           {/* Loading overlay */}
           {busy && (

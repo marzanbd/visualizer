@@ -358,30 +358,9 @@ export class AudioEngine {
     const apiBase = getApiBaseUrl();
 
     if (isStaticHostingEnv()) {
-      // On Firebase Hosting (.web.app), immediately enable reactive visualizer so there is zero delay,
-      // and probe local backend non-blockingly to upgrade to real FFT if localhost:8080 is reachable.
+      // On Firebase Hosting (.web.app), there is no backend stream endpoint,
+      // so enable reactive visualizer immediately with zero delay.
       this.ytStreamFailed = true;
-      void fetch(`${apiBase}/api/youtube-stream?prewarm=1&url=${encodeURIComponent(cleanUrl)}`, {
-        signal: AbortSignal.timeout(900),
-      })
-        .then((res) => {
-          if (
-            res.ok &&
-            this.source === "youtube" &&
-            this.currentYtVideoId === cacheKey &&
-            this.mediaEl &&
-            this.input
-          ) {
-            this.ytStreamFailed = false;
-            this.mediaEl.playbackRate = 1.0;
-            this.mediaEl.src = `${apiBase}/api/youtube-stream?url=${encodeURIComponent(cleanUrl)}`;
-            this.mediaSource?.connect(this.input);
-            void this.mediaEl.play().catch(() => {});
-          }
-        })
-        .catch(() => {
-          // Local backend not running on visitor's machine; reactive engine stays active
-        });
       return;
     }
 

@@ -243,22 +243,19 @@ export function isStaticHostingEnv(): boolean {
 }
 
 export function getApiBaseUrl(): string {
-  if (typeof window === "undefined") return "";
-  if (isStaticHostingEnv()) {
-    return "http://localhost:8080";
-  }
+  // Always use same origin. Never call insecure http://localhost from public https:// hosting
   return "";
 }
 
 export function prewarmYouTubeStream(url: string) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || isStaticHostingEnv()) return;
   const vid = extractVideoId(url);
   if (!vid || prewarmedVideoIds.has(vid)) return;
   prewarmedVideoIds.add(vid);
   const cleanUrl = `https://www.youtube.com/watch?v=${vid}`;
   const base = getApiBaseUrl();
   void fetch(`${base}/api/youtube-stream?prewarm=1&url=${encodeURIComponent(cleanUrl)}`, {
-    signal: AbortSignal.timeout(isStaticHostingEnv() ? 900 : 8000),
+    signal: AbortSignal.timeout(4000),
   }).catch(() => {
     prewarmedVideoIds.delete(vid);
   });

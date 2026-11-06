@@ -396,13 +396,14 @@ export function AuraApp() {
         if (
           meta.playlistId &&
           linkMode !== "single" &&
-          !meta.playlistId.startsWith("RD")
+          !meta.playlistId.startsWith("RD") &&
+          !isStaticHostingEnv()
         ) {
           try {
             const apiBase = getApiBaseUrl();
             const res = await fetch(
               `${apiBase}/api/youtube-meta?url=${encodeURIComponent(url)}`,
-              { signal: AbortSignal.timeout(isStaticHostingEnv() ? 900 : 4000) }
+              { signal: AbortSignal.timeout(4000) }
             );
             const contentType = res.headers.get("content-type") || "";
             if (res.ok && contentType.includes("application/json")) {
@@ -1187,19 +1188,20 @@ export function AuraApp() {
                     progressInterval={200}
                     width="100%"
                     height="100%"
-                    controls={false}
+                    controls={ytMode === "video"}
                     playsinline
                     config={{
                       youtube: {
                         playerVars: {
                           autoplay: 1,
+                          controls: ytMode === "video" ? 1 : 0,
                           mute: volume <= 0.001 ? 1 : 0,
                           cc_load_policy: 0,
                           hl: "en",
                           iv_load_policy: 3,
                           rel: 0,
                           modestbranding: 1,
-                          disablekb: 1,
+                          disablekb: ytMode === "video" ? 0 : 1,
                           ...(activePlaylistId && !activePlaylistId.startsWith("RD")
                             ? {
                                 listType: "playlist",
@@ -1306,9 +1308,14 @@ export function AuraApp() {
                         setFileMeta(s.fileName, d, s.thumbnail, s.artist);
                       }
                     }}
-                    onError={() => {
+                    onError={(err: any) => {
                       clearTransitioning();
                       setBusy(false);
+                      if (err === 150 || err === 101) {
+                        setError(
+                          "This track has embedding disabled by its YouTube owner. Please try another song."
+                        );
+                      }
                     }}
                     onEnded={() => {
                       const state = useAuraStore.getState();
