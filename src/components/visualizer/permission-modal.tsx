@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { CheckCircle2, Monitor, Play, Sparkles, Volume2, Waves, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { CheckCircle2, Play, Sparkles, Volume2, Waves, X } from "lucide-react";
 import { useAuraStore } from "@/lib/visualizer/store";
 import { themeById } from "@/lib/visualizer/themes";
 
@@ -68,14 +67,14 @@ export function PermissionModal({
             style={{ color: activeTheme.accentHex }}
           >
             <Sparkles className="size-3.5" />
-            <span>অ্যাক্টিভেশন পারমিশন · Permission</span>
+            <span>Audio Visualizer Access</span>
           </div>
 
           <h2 className="mt-3.5 text-xl sm:text-2xl font-bold tracking-tight text-fg">
-            অডিও ও ভিজুয়ালাইজার চালু করুন
+            Enable Live Audio & Visualizer
           </h2>
           <p className="mt-1.5 text-xs sm:text-sm text-muted max-w-md leading-relaxed">
-            ব্রাউজার থেকে সরাসরি ইউটিউবের গান, ভিডিও এবং ১০০% নিখুঁত রিয়েল-টাইম ভিজুয়ালাইজার চালাতে অনুমতি প্রয়োজন।
+            Allow browser audio capture to sync bit-exact real-time frequency spectrum and crystal-clear sound directly from this tab.
           </p>
         </div>
 
@@ -86,10 +85,10 @@ export function PermissionModal({
               className="flex size-6 shrink-0 items-center justify-center rounded-full bg-white/10 font-mono text-[11px] font-bold"
               style={{ color: activeTheme.accentHex }}
             >
-              ১
+              1
             </div>
             <p className="text-fg/90 leading-snug">
-              নিচের <strong className="text-white">"অনুমতি দিন ও চালু করুন"</strong> বাটনে চাপ দিন।
+              Click <strong className="text-white">"Allow Audio & Start"</strong> below.
             </p>
           </div>
 
@@ -98,10 +97,10 @@ export function PermissionModal({
               className="flex size-6 shrink-0 items-center justify-center rounded-full bg-white/10 font-mono text-[11px] font-bold"
               style={{ color: activeTheme.accentHex }}
             >
-              ২
+              2
             </div>
             <div className="text-fg/90 leading-snug">
-              ব্রাউজারের পপআপে <strong className="text-accent">"Also share tab audio"</strong> টিক দিয়ে এই ট্যাব সিলেক্ট করে <strong className="text-white">Share</strong> চাপুন।
+              In the browser prompt, check <strong className="text-accent">"Also share tab audio"</strong>, select this tab, and click <strong className="text-white">Share</strong>.
             </div>
           </div>
         </div>
@@ -110,11 +109,11 @@ export function PermissionModal({
         <div className="relative mt-4 grid grid-cols-2 gap-2 text-[11px] text-muted/80">
           <div className="flex items-center gap-2 rounded-xl bg-white/[0.03] border border-white/5 px-3 py-2">
             <Waves className="size-4 text-emerald-400 shrink-0" />
-            <span>১০০% রিয়েল হার্ডওয়্যার স্পেকট্রাম</span>
+            <span>Bit-Exact Hardware FFT</span>
           </div>
           <div className="flex items-center gap-2 rounded-xl bg-white/[0.03] border border-white/5 px-3 py-2">
             <Volume2 className="size-4 text-accent shrink-0" />
-            <span>স্মুথ ও ক্লিয়ার ব্রাউজার অডিও</span>
+            <span>Studio Sound & HD Video</span>
           </div>
         </div>
 
@@ -136,7 +135,7 @@ export function PermissionModal({
             ) : (
               <>
                 <CheckCircle2 className="size-5" />
-                <span>অনুমতি দিন ও চালু করুন (Allow & Start)</span>
+                <span>Allow Audio & Start</span>
               </>
             )}
           </button>
@@ -148,7 +147,7 @@ export function PermissionModal({
             className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/5 py-2.5 px-4 text-xs font-semibold text-muted transition-colors hover:bg-white/10 hover:text-fg active:scale-[0.98]"
           >
             <Play className="size-3.5 fill-current" />
-            <span>অনুমতি ছাড়া সরাসরি দেখুন (Direct Play)</span>
+            <span>Play Video Directly (Standard Mode)</span>
           </button>
         </div>
       </div>

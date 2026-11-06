@@ -303,16 +303,9 @@ export class AudioEngine {
     const cacheKey = vid || ytUrl.trim();
     const cleanUrl = vid ? `https://www.youtube.com/watch?v=${vid}` : ytUrl.trim();
 
-    if (
-      this.source === "youtube" &&
-      this.currentYtVideoId === cacheKey &&
-      !this.ytStreamFailed &&
-      this.mediaEl?.src
-    ) {
-      this.reconnectMaster();
-      this.master.gain.setValueAtTime(0, this.ctx.currentTime);
-      this.mediaSource?.connect(this.input);
-      if (this.wantPlaying && this.mediaEl.paused) {
+    if (this.source === "youtube" && this.currentYtVideoId === cacheKey) {
+      this.wantPlaying = true;
+      if (this.mediaEl && this.mediaEl.paused && this.mediaEl.src) {
         void this.mediaEl.play().catch(() => {});
       }
       return;

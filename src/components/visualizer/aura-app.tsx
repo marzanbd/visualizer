@@ -454,7 +454,12 @@ export function AuraApp() {
           useAuraStore.getState().setQueueIndex(0);
         }
 
-        setYtState(preferredMode, targetUrl);
+        // If single video was already mounted and playing, do not change the URL prop
+        // to avoid triggering react-player's cueVideoById which pauses playback.
+        const sameVideo = Boolean(resolvedVid && immediateVid && resolvedVid === immediateVid);
+        const finalUrl = sameVideo ? immediateUrl : targetUrl;
+
+        setYtState(preferredMode, finalUrl);
         const currentDur = useAuraStore.getState().duration;
         setFileMeta(title, currentDur > 0 ? currentDur : 0, thumbnail, artist);
         setSource("youtube");
@@ -465,9 +470,11 @@ export function AuraApp() {
           setPlaylistHintKey((k) => k + 1);
         }
 
-        engine.loadYoutube(targetUrl);
-        engine.setVolume(useAuraStore.getState().volume);
-        engine.play();
+        if (!sameVideo) {
+          engine.loadYoutube(finalUrl);
+          engine.setVolume(useAuraStore.getState().volume);
+          engine.play();
+        }
 
         const internal = playerRef.current?.getInternalPlayer?.();
         if (internal) {
@@ -1294,7 +1301,6 @@ export function AuraApp() {
                       syncFromYouTubeIframe();
                     }}
                     onPlay={() => {
-                      clearTransitioning();
                       setBusy(false);
                       setPlaying(true);
                       const curTime = Number(playerRef.current?.getCurrentTime?.() || 0);
