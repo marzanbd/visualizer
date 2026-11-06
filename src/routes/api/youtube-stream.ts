@@ -15,8 +15,11 @@ const CORS_HEADERS: Record<string, string> = {
 
 async function resolveDirectStreamUrl(ytUrl: string): Promise<string> {
   const videoId = extractVideoId(ytUrl);
-  const cacheKey = videoId || ytUrl.trim();
-  const cleanUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : ytUrl.trim();
+  if (!videoId) {
+    throw new Error("Invalid video link for audio stream. Please provide a single video URL.");
+  }
+  const cacheKey = videoId;
+  const cleanUrl = `https://www.youtube.com/watch?v=${videoId}`;
 
   const cached = streamUrlCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {

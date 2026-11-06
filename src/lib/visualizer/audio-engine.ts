@@ -227,16 +227,14 @@ export class AudioEngine {
         }
       });
       el.addEventListener("error", () => {
+        // If error is MEDIA_ERR_ABORTED (1) from switching tracks, ignore it
+        if (el.error && el.error.code === 1) {
+          return;
+        }
         if (this.source === "youtube") {
           this.clearStreamFallbackTimer();
           this.ytStreamActive = false;
           this.ytStreamFailed = true;
-          try {
-            el.pause();
-            el.removeAttribute("src");
-          } catch {
-            // Ignore cleanup errors
-          }
           this.onStreamStateChange?.(false);
         }
       });
@@ -300,8 +298,12 @@ export class AudioEngine {
     }
 
     const vid = extractVideoId(ytUrl);
-    const cacheKey = vid || ytUrl.trim();
-    const cleanUrl = vid ? `https://www.youtube.com/watch?v=${vid}` : ytUrl.trim();
+    if (!vid) {
+      // If ytUrl is a pure playlist URL, wait until a specific track video is resolved
+      return;
+    }
+    const cacheKey = vid;
+    const cleanUrl = `https://www.youtube.com/watch?v=${vid}`;
 
     if (this.source === "youtube" && this.currentYtVideoId === cacheKey) {
       this.wantPlaying = true;
@@ -317,15 +319,11 @@ export class AudioEngine {
     this.source = "youtube";
     this.currentYtVideoId = cacheKey;
     this.wantPlaying = true;
+    this.ytStreamFailed = false;
+    this.ytStreamActive = false;
     this.lastYtSeconds = 0;
     this.lastYtUpdateMs = 0;
-    this.bands.fill(0);
-    this.peaks.fill(0);
-    this.prevRawBands.fill(0);
-    this.bass = 0;
-    this.mids = 0;
-    this.treble = 0;
-    this.rms = 0;
+    this.decayToZero(0.1);
 
     // Silence master speaker output for YouTube so the YouTube IFrame is the single audible source
     // while AnalyserNode (before master) still receives 100% of any FFT stream or tab audio.
@@ -407,7 +405,7 @@ export class AudioEngine {
   syncYoutubeClock(seconds: number, isPlaying: boolean) {
     this.lastYtSeconds = seconds;
     this.lastYtUpdateMs = performance.now();
-    if (this.source !== "youtube" || !this.mediaEl || this.ytStreamFailed) return;
+    if (this.source !== "youtube" || !this.mediaEl) return;
     if (!isPlaying || !this.ytIframePlaying) {
       if (!this.mediaEl.paused) {
         this.mediaEl.pause();
@@ -625,8 +623,7 @@ export class AudioEngine {
     }
 
     if (this.source === "idle" || !this.analyser) {
-      this.fillIdle(clock);
-      this.decayPeaks(dt);
+      this.decayToZero(dt);
       return;
     }
 
@@ -640,15 +637,8 @@ export class AudioEngine {
     }
 
     if (this.source === "youtube") {
-      if (!isPlaying || volume <= 0.001) {
-        this.fillIdle(clock);
-        this.decayPeaks(dt);
-        return;
-      }
-      if (rawSignalSum < 16) {
-        const effectiveTime = _mediaTime > 0 ? _mediaTime : this.reactiveClock;
-        this.reactiveClock += dt;
-        this.fillYouTubeReactive(dt, sensitivity, effectiveTime, volume);
+      if (!isPlaying || volume <= 0.001 || !this.ytIframePlaying || rawSignalSum < 16) {
+        this.decayToZero(dt);
         return;
       }
     }
@@ -881,6 +871,22 @@ export class AudioEngine {
   private decayPeaks(dt: number) {
     const peakFall = Math.exp(-dt * 0.9);
     for (let i = 0; i < BAND_COUNT; i++) this.peaks[i] *= peakFall;
+  }
+
+  private decayToZero(dt: number) {
+    const fall = Math.exp(-dt * 12.0);
+    for (let i = 0; i < BAND_COUNT; i++) {
+      this.bands[i] *= fall;
+      this.peaks[i] *= fall;
+    }
+    this.bass *= fall;
+    this.mids *= fall;
+    this.treble *= fall;
+    this.rms *= fall;
+    const waveFall = 1 - Math.exp(-dt * 15.0);
+    for (let i = 0; i < WAVE_COUNT; i++) {
+      this.waveform[i] += (0.5 - this.waveform[i]) * waveFall;
+    }
   }
 
   private tickDemo() {
