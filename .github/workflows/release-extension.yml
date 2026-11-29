@@ -1,0 +1,52 @@
+name: Release Chrome Extension
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Package aura-extension.zip
+        run: |
+          cd extension
+          zip -r ../aura-extension.zip .
+          ls -lh ../aura-extension.zip
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" != v* ]]; then
+            TAG="v$(node -p "require('./extension/manifest.json').version")"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" aura-extension.zip --clobber
+          else
+            gh release create "$TAG" aura-extension.zip \
+              --title "AURA Audio Studio ${TAG} (Chrome Extension)" \
+              --notes-file - <<EOF
+          ## AURA Audio Studio ${TAG} — Chrome Extension (Manifest V3)
+
+          ### Highlights
+          - **Live YouTube Hardware FFT Sync**: Captures real-time 2048-point Web Audio FFT directly from YouTube playback inside the extension (no screen-share prompt, no fake reactive beats).
+          - **Full Playlist Support (up to 1,000 tracks)**: Loads complete YouTube and YouTube Music playlists with track durations via multi-page continuation pagination.
+          - **6 Dynamic Studio Themes**: Amber, Tide, Ember, Frost, Moss, and Silver — synchronized across both UI surfaces/controls and canvas scopes.
+          - **Dual-Deck Studio Workstation**: Supports YouTube Single Player, Playlists, Local Audio/Video files, Live Microphone, and Synth Pulse.
+
+          ### Installation
+          1. Download \`aura-extension.zip\` from **Assets** below and extract it to a folder.
+          2. Open \`chrome://extensions\` in Google Chrome and enable **Developer mode**.
+          3. Click **Load unpacked** and select the extracted folder.
+          EOF
+          fi
