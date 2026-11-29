@@ -1,49 +1,49 @@
-import { useState, useEffect, useRef } from "react";
-import { ArrowDown, AudioLines, ListMusic, Music2, ChevronDown, ChevronUp, Trash2, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { useEffect, useRef, useState } from "react";
+import {
+  AudioLines,
+  ChevronDown,
+  ChevronUp,
+  ListMusic,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  Trash2,
+} from "lucide-react";
+import { cn, formatTime } from "@/lib/utils";
 import { useAuraStore } from "@/lib/visualizer/store";
 
 export function PlaylistPanel({
   onPlayQueueItem,
-  onNext,
-  onPrev,
   isOpen,
   onToggleOpen,
-  hintTrigger = 0,
+  onClearToSingle,
 }: {
   onPlayQueueItem: (idx: number) => void;
   onNext: () => void;
   onPrev: () => void;
   isOpen?: boolean;
   onToggleOpen?: (open: boolean) => void;
+  onClearToSingle?: () => void;
   hintTrigger?: number;
 }) {
   const queue = useAuraStore((s) => s.queue);
   const queueIndex = useAuraStore((s) => s.queueIndex);
   const playing = useAuraStore((s) => s.playing);
+  const playlistLoading = useAuraStore((s) => s.playlistLoading);
+  const playlistTitle = useAuraStore((s) => s.playlistTitle);
+  const shuffle = useAuraStore((s) => s.shuffle);
+  const repeat = useAuraStore((s) => s.repeat);
+  const toggleShuffle = useAuraStore((s) => s.toggleShuffle);
+  const cycleRepeat = useAuraStore((s) => s.cycleRepeat);
   const setQueue = useAuraStore((s) => s.setQueue);
   const setQueueIndex = useAuraStore((s) => s.setQueueIndex);
   const setYtPlaylistId = useAuraStore((s) => s.setYtPlaylistId);
+  const setPlaylistTitle = useAuraStore((s) => s.setPlaylistTitle);
+
   const [internalCollapsed, setInternalCollapsed] = useState(true);
-  const [hintDismissed, setHintDismissed] = useState(false);
-
   const collapsed = isOpen !== undefined ? !isOpen : internalCollapsed;
-
-  // Show the animated arrow hint each time a new playlist link is loaded
-  useEffect(() => {
-    setHintDismissed(false);
-  }, [hintTrigger]);
-
-  // Dismiss hint automatically once the drawer is expanded
-  useEffect(() => {
-    if (!collapsed) {
-      setHintDismissed(true);
-    }
-  }, [collapsed]);
-
   const activeTrackRef = useRef<HTMLButtonElement | null>(null);
 
-  // Automatically scroll the currently playing track into view when drawer opens or track changes
   useEffect(() => {
     if (!collapsed && activeTrackRef.current) {
       activeTrackRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -52,9 +52,6 @@ export function PlaylistPanel({
 
   const togglePlaylist = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    if (!hintDismissed) {
-      setHintDismissed(true);
-    }
     const nextCollapsed = !collapsed;
     if (onToggleOpen) {
       onToggleOpen(!nextCollapsed);
@@ -65,226 +62,242 @@ export function PlaylistPanel({
 
   const clearPlaylistToSingle = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (onClearToSingle) {
+      onClearToSingle();
+      return;
+    }
     const activeItem = queue[queueIndex];
     setQueue(activeItem ? [activeItem] : []);
     setQueueIndex(0);
     setYtPlaylistId(null);
+    setPlaylistTitle(null);
   };
 
   const currentTrack = queue[queueIndex];
+  const repeatLabel =
+    repeat === "one" ? "Repeat one" : repeat === "all" ? "Repeat" : "No repeat";
 
   return (
-    <div
+    <section
+      aria-label="Playlist queue"
       className={cn(
-        "absolute inset-x-0 bottom-0 z-40 flex w-full flex-col bg-bg/95 backdrop-blur-2xl border-t border-white/15 shadow-[0_-15px_50px_rgba(0,0,0,0.8)] transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
-        "h-[62%] max-h-[70%]",
-        collapsed ? "translate-y-[calc(100%-4rem)]" : "translate-y-0"
+        "queue-drawer absolute inset-x-0 bottom-0 z-30 flex h-[58%] max-h-[64%] w-full flex-col border-t border-rule bg-paper-2 shadow-panel",
+        collapsed ? "queue-drawer--collapsed" : "queue-drawer--open"
       )}
     >
-      {/* Animated Arrow & Callout Indicator pointing down to the Playlist bar when a playlist link is loaded */}
-      {!hintDismissed && collapsed && (
-        <div
+      {/* Persistent 56px Queue Header Bar */}
+      <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-rule-2 px-4 sm:px-5">
+        <button
+          type="button"
           onClick={togglePlaylist}
-          className="absolute bottom-full mb-1.5 right-4 sm:right-6 z-50 flex cursor-pointer flex-col items-end animate-bounce select-none"
+          aria-expanded={!collapsed}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 rounded-part py-1"
         >
-          <div className="relative rounded-2xl border border-accent/40 bg-black/90 px-4 py-3 text-xs sm:text-sm font-medium text-white shadow-[0_12px_40px_rgba(0,0,0,0.85),0_0_24px_rgba(var(--accent),0.25)] backdrop-blur-2xl max-w-[270px] text-right leading-snug transition-transform hover:scale-[1.02]">
-            <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-accent/15 to-transparent opacity-70" />
-            <span className="relative z-10 block">
-              <strong className="text-accent">
-                Playlist Ready {queue.length > 1 ? `(${queue.length} Songs)` : ""}:
-              </strong>{" "}
-              Click here to open your playlist and play any song.
-            </span>
-          </div>
-          <div className="mr-12 mt-0.5 flex flex-col items-center">
-            <ArrowDown className="size-6 text-accent drop-shadow-[0_0_10px_rgba(var(--accent),0.8)]" />
-            <ChevronDown className="-mt-3 size-5 text-accent/80 drop-shadow-[0_0_8px_rgba(var(--accent),0.6)]" />
-          </div>
-        </div>
-      )}
-
-      {/* Header (Always Visible) */}
-      <div
-        className="relative z-20 flex h-16 shrink-0 items-center justify-between px-5 sm:px-6 cursor-pointer hover:bg-white/[0.03] transition-colors"
-        onClick={togglePlaylist}
-      >
-        <div className="flex items-center gap-3.5 flex-1 min-w-0">
-          <div className="flex size-9 items-center justify-center rounded-lg bg-accent/10 shrink-0">
-            <ListMusic className="size-4 text-accent" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="text-[11px] font-medium tracking-widest text-accent uppercase opacity-80">
-              Up Next
-            </h3>
-            <p className="truncate text-sm font-semibold text-fg">
-              {currentTrack ? currentTrack.title : "No Track"}
+          <span
+            className="flex size-8 shrink-0 items-center justify-center rounded-part border border-rule bg-well text-accent"
+            aria-hidden="true"
+          >
+            <ListMusic className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium text-ink">
+              {playlistTitle || "Playlist queue"}
+            </p>
+            <p className="truncate text-xs text-muted">
+              {currentTrack ? currentTrack.title : "Loading tracks…"}
             </p>
           </div>
-        </div>
+        </button>
 
-        {/* Header Controls */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 mr-0.5">
-            <span className="text-xs font-mono font-medium text-accent">{queueIndex + 1}</span>
-            <span className="text-[10px] text-muted/50">/</span>
-            <span className="text-[10px] font-mono text-muted">{queue.length}</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={clearPlaylistToSingle}
-            title="Clear Queue & Keep Current Song"
-            aria-label="Clear Queue"
-            className="flex size-8 items-center justify-center rounded-full bg-white/5 text-muted/60 transition-all hover:bg-danger/20 hover:text-danger hover:scale-105 active:scale-95"
-          >
-            <Trash2 className="size-3.5" />
-          </button>
+        {/* Compact Primary Queue Controls (never squeezes title on 375px phones) */}
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="num rounded-pill border border-rule bg-well px-2.5 py-1 font-outlier text-xs text-ink-2">
+            {queue.length > 0 ? `${queueIndex + 1} / ${queue.length}` : "0 / 0"}
+          </span>
 
           <button
             type="button"
             onClick={togglePlaylist}
-            title={collapsed ? "Expand Playlist" : "Collapse Playlist"}
-            aria-label={collapsed ? "Expand Playlist" : "Collapse Playlist"}
-            className={cn(
-              "flex size-8 items-center justify-center rounded-full transition-all hover:scale-105 active:scale-95",
-              collapsed && !hintDismissed
-                ? "bg-accent text-bg shadow-[0_0_20px_rgba(var(--accent),0.5)] animate-pulse"
-                : "bg-white/5 text-muted hover:bg-white/15 hover:text-fg"
-            )}
+            title={collapsed ? "Open queue" : "Close queue"}
+            aria-label={collapsed ? "Open playlist queue" : "Close playlist queue"}
+            className="btn-machined min-h-9 px-3 text-xs"
           >
-            {collapsed ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+            <span>{collapsed ? "Queue" : "Hide"}</span>
+            {collapsed ? (
+              <ChevronUp className="size-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="size-3.5" aria-hidden="true" />
+            )}
           </button>
-
-          {!collapsed && (
-            <button
-              type="button"
-              onClick={togglePlaylist}
-              title="Close Playlist View"
-              aria-label="Close Playlist View"
-              className="flex size-8 items-center justify-center rounded-full bg-white/5 text-muted transition-all hover:bg-white/15 hover:text-fg hover:scale-105 active:scale-95"
-            >
-              <X className="size-4" />
-            </button>
-          )}
         </div>
       </div>
 
-      {/* Track List (Drawer Content) */}
-      <div className="relative z-10 flex-1 overflow-y-auto py-2 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.25)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/20 hover:[&::-webkit-scrollbar-thumb]:bg-white/40 px-1">
-        {queue.length <= 1 && (
-          <div className="flex flex-col items-center justify-center py-10 gap-3 text-muted">
-            <div className="size-6 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-            <p className="text-xs font-mono tracking-wide">Syncing YouTube playlist tracks...</p>
-          </div>
-        )}
-        {queue.map((item, idx) => {
-          const isActive = idx === queueIndex;
-          const isPast = idx < queueIndex;
+      {/* Expanded Queue Utility Strip (Shuffle, Repeat, Clear to Single) */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rule-2 bg-paper px-4 py-1.5 sm:px-5">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleShuffle();
+            }}
+            aria-label={shuffle ? "Disable shuffle" : "Enable shuffle"}
+            aria-pressed={shuffle}
+            className={cn(
+              "btn-quiet min-h-8 px-2.5 text-xs",
+              shuffle && "text-accent bg-accent-soft border-rule"
+            )}
+          >
+            <Shuffle className="size-3.5" aria-hidden="true" />
+            <span>Shuffle</span>
+          </button>
 
-          return (
-            <button
-              key={idx}
-              ref={isActive ? activeTrackRef : undefined}
-              type="button"
-              onClick={() => onPlayQueueItem(idx)}
-              className={cn(
-                "group flex w-full items-center gap-3 px-4 py-2.5 text-left transition-all duration-200",
-                isActive
-                  ? "bg-white/[0.06]"
-                  : isPast
-                    ? "opacity-40 hover:opacity-70"
-                    : "hover:bg-white/[0.04]"
-              )}
-            >
-              {/* Track Number / Playing Indicator */}
-              <div className="flex w-5 shrink-0 items-center justify-center">
-                {isActive ? (
-                  <div className="flex items-end justify-center gap-[3px] h-4">
-                    {playing ? (
-                      <>
-                        <span
-                          className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.7s_ease-in-out_infinite]"
-                          style={{ height: "14px" }}
-                        />
-                        <span
-                          className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.5s_ease-in-out_infinite_0.1s]"
-                          style={{ height: "16px" }}
-                        />
-                        <span
-                          className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.8s_ease-in-out_infinite_0.2s]"
-                          style={{ height: "12px" }}
-                        />
-                        <span
-                          className="w-1 rounded-full bg-accent origin-bottom animate-[eq-bar_0.6s_ease-in-out_infinite_0.3s]"
-                          style={{ height: "15px" }}
-                        />
-                      </>
-                    ) : (
-                      <Music2 className="size-3.5 text-accent" />
-                    )}
-                  </div>
-                ) : (
-                  <span className="text-[11px] font-mono text-muted/40 group-hover:hidden">
-                    {idx + 1}
-                  </span>
-                )}
-              </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              cycleRepeat();
+            }}
+            aria-label={repeatLabel}
+            aria-pressed={repeat !== "off"}
+            className={cn(
+              "btn-quiet min-h-8 px-2.5 text-xs",
+              repeat !== "off" && "text-accent bg-accent-soft border-rule"
+            )}
+          >
+            {repeat === "one" ? (
+              <Repeat1 className="size-3.5" aria-hidden="true" />
+            ) : (
+              <Repeat className="size-3.5" aria-hidden="true" />
+            )}
+            <span>{repeatLabel}</span>
+          </button>
+        </div>
 
-              {/* Thumbnail */}
-              <div className="relative size-10 shrink-0 overflow-hidden rounded-lg bg-white/5">
-                {item.thumbnail ? (
-                  <img
-                    src={item.thumbnail}
-                    referrerPolicy="no-referrer"
-                    alt={item.title}
-                    onError={(e) => {
-                      const target = e.currentTarget;
-                      if (target.src.includes("maxresdefault")) {
-                        target.src = target.src.replace("maxresdefault", "hqdefault");
-                      } else if (target.src.includes("hqdefault")) {
-                        target.src = target.src.replace("hqdefault", "mqdefault");
-                      }
-                    }}
-                    className={cn(
-                      "size-full object-cover transition-all duration-300",
-                      isActive ? "brightness-110 saturate-110" : "brightness-75 group-hover:brightness-100"
-                    )}
-                  />
-                ) : (
-                  <div className="flex size-full items-center justify-center">
-                    <AudioLines className="size-4 text-muted/40" />
-                  </div>
-                )}
-                {isActive && <div className="absolute inset-0 rounded-lg ring-1 ring-accent/60" />}
-              </div>
-
-              {/* Text */}
-              <div className="flex-1 min-w-0">
-                <p
-                  className={cn(
-                    "truncate text-[13px] font-medium leading-snug transition-colors",
-                    isActive ? "text-accent" : "text-fg/80 group-hover:text-fg"
-                  )}
-                >
-                  {item.title}
-                </p>
-                <p className="truncate text-[11px] text-muted/50 mt-0.5 leading-none">
-                  {item.artist}
-                </p>
-              </div>
-
-              {/* Active pill */}
-              {isActive && (
-                <div className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5">
-                  <span className="text-[9px] font-bold uppercase tracking-widest text-accent">
-                    {playing ? "Playing" : "Paused"}
-                  </span>
-                </div>
-              )}
-            </button>
-          );
-        })}
+        <button
+          type="button"
+          onClick={clearPlaylistToSingle}
+          aria-label="Clear playlist queue and keep current track"
+          className="btn-quiet min-h-8 px-2.5 text-xs hover:text-error"
+        >
+          <Trash2 className="size-3.5" aria-hidden="true" />
+          <span>Clear</span>
+        </button>
       </div>
-    </div>
+
+      {/* Scrollable Track List */}
+      <div className="studio-scroll flex-1 overflow-y-auto bg-paper px-2 py-2">
+        {playlistLoading && queue.length <= 1 ? (
+          <div className="flex flex-col gap-2 p-3" aria-busy="true" aria-label="Loading playlist tracks">
+            {[0, 1, 2, 3].map((row) => (
+              <div
+                key={row}
+                className="flex items-center gap-3 rounded-part px-3 py-2"
+              >
+                <div className="studio-skeleton size-10 shrink-0" />
+                <div className="flex flex-1 flex-col gap-2">
+                  <div className="studio-skeleton h-3.5 w-3/5" />
+                  <div className="studio-skeleton h-3 w-2/5" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : queue.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-10 text-center text-sm text-muted">
+            <p>No tracks in queue yet.</p>
+            <p className="text-xs">Paste a YouTube playlist URL from the source menu to fill this queue.</p>
+          </div>
+        ) : (
+          <ul className="flex flex-col divide-y divide-rule-2" role="list">
+            {queue.map((item, idx) => {
+              const isActive = idx === queueIndex;
+              return (
+                <li key={`${item.id}-${idx}`}>
+                  <button
+                    ref={isActive ? activeTrackRef : undefined}
+                    type="button"
+                    onClick={() => onPlayQueueItem(idx)}
+                    aria-current={isActive ? "true" : undefined}
+                    className={cn(
+                      "flex w-full items-center gap-3 rounded-part px-3 py-2.5 text-left transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
+                      isActive ? "bg-paper-2" : "hover:bg-paper-2"
+                    )}
+                  >
+                    {/* Active machined vertical index bar or track number */}
+                    <span className="flex w-6 shrink-0 items-center justify-center">
+                      {isActive ? (
+                        <span
+                          className="h-5 w-1 rounded-pill bg-accent"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <span className="num font-outlier text-xs text-muted">
+                          {idx + 1}
+                        </span>
+                      )}
+                    </span>
+
+                    {/* Artwork */}
+                    <span className="relative size-10 shrink-0 overflow-hidden rounded-part border border-rule-2 bg-well">
+                      {item.thumbnail ? (
+                        <img
+                          src={item.thumbnail}
+                          referrerPolicy="no-referrer"
+                          loading={idx < 8 ? "eager" : "lazy"}
+                          alt=""
+                          width={40}
+                          height={40}
+                          onError={(e) => {
+                            const target = e.currentTarget;
+                            if (target.src.includes("maxresdefault")) {
+                              target.src = target.src.replace("maxresdefault", "hqdefault");
+                            } else if (target.src.includes("hqdefault")) {
+                              target.src = target.src.replace("hqdefault", "mqdefault");
+                            }
+                          }}
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <span className="flex size-full items-center justify-center text-muted">
+                          <AudioLines className="size-4" aria-hidden="true" />
+                        </span>
+                      )}
+                    </span>
+
+                    {/* Track metadata */}
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={cn(
+                          "block truncate text-sm font-medium leading-snug",
+                          isActive ? "text-accent" : "text-ink"
+                        )}
+                      >
+                        {item.title}
+                      </span>
+                      <span className="block truncate text-xs text-muted">
+                        {item.artist}
+                      </span>
+                    </span>
+
+                    {/* Status or Duration */}
+                    <span className="shrink-0 text-right">
+                      {isActive ? (
+                        <span className="rounded-pill border border-rule bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent">
+                          {playing ? "Playing" : "Paused"}
+                        </span>
+                      ) : item.duration > 0 ? (
+                        <span className="num font-outlier text-xs text-muted">
+                          {formatTime(item.duration)}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </section>
   );
 }

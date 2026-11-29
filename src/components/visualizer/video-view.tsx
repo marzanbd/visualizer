@@ -28,7 +28,7 @@ export function VideoView({ engine }: { engine: AudioEngine }) {
 
       ctx.clearRect(0, 0, w, h);
 
-      // If a local video file is loaded and has video dimensions, paint its frame
+      // If a local video file is loaded with video dimensions, draw its frame
       if (source === "file" && video && video.videoWidth > 0 && video.videoHeight > 0) {
         const vw = video.videoWidth;
         const vh = video.videoHeight;
@@ -37,29 +37,20 @@ export function VideoView({ engine }: { engine: AudioEngine }) {
         const dh = vh * scale;
         ctx.drawImage(video, (w - dw) / 2, (h - dh) / 2, dw, dh);
       } else {
-        // Reactive ambient rings inside the artwork card
+        // Concentric acoustic level rings matching the active studio palette
         const cx = w / 2;
         const cy = h / 2;
         const maxR = Math.min(w, h) * 0.44;
         const bass = engine.bass;
 
-        const bgGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxR * 1.4);
-        bgGrad.addColorStop(
-          0,
-          `rgba(${theme.glow[0]},${theme.glow[1]},${theme.glow[2]},${0.18 + bass * 0.35})`
-        );
-        bgGrad.addColorStop(
-          0.6,
-          `rgba(${theme.low[0]},${theme.low[1]},${theme.low[2]},${0.12 + engine.mids * 0.2})`
-        );
-        bgGrad.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = bgGrad;
+        const [br, bg, bb] = theme.bg;
+        ctx.fillStyle = `rgb(${br},${bg},${bb})`;
         ctx.fillRect(0, 0, w, h);
 
-        for (let r = 1; r <= 4; r++) {
-          const radius = maxR * (0.28 + r * 0.16) + bass * 18 * (r / 4);
-          ctx.strokeStyle = `rgba(${theme.mid[0]},${theme.mid[1]},${theme.mid[2]},${0.12 + (4 - r) * 0.06})`;
-          ctx.lineWidth = 1.5;
+        for (let r = 1; r <= 5; r++) {
+          const radius = maxR * (0.2 + r * 0.15) + bass * 14 * (r / 5);
+          ctx.strokeStyle = `rgba(${theme.mid[0]},${theme.mid[1]},${theme.mid[2]},${0.1 + (5 - r) * 0.055})`;
+          ctx.lineWidth = r === 1 ? 1.6 : 1;
           ctx.beginPath();
           ctx.arc(cx, cy, radius, 0, Math.PI * 2);
           ctx.stroke();
@@ -76,34 +67,40 @@ export function VideoView({ engine }: { engine: AudioEngine }) {
     };
   }, [engine, source, theme]);
 
+  const statusLabel =
+    source === "mic"
+      ? "Live microphone"
+      : source === "demo"
+        ? "Analog synth pulse"
+        : source === "file"
+          ? "Local media file"
+          : "Standby";
+
   return (
-    <div className="relative flex size-full items-center justify-center overflow-hidden bg-black/40">
-      <canvas ref={canvasRef} className="absolute inset-0 size-full" />
-      <div className="relative z-10 flex flex-col items-center justify-center gap-3 pointer-events-none">
-        <div
-          className="flex size-20 items-center justify-center rounded-full border border-white/15 bg-black/50 backdrop-blur-xl shadow-2xl transition-transform duration-300"
-          style={{
-            boxShadow: `0 0 40px rgba(${theme.glow.join(",")}, 0.35)`,
-          }}
-        >
+    <div className="relative flex size-full items-center justify-center overflow-hidden bg-well">
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="absolute inset-0 size-full"
+      />
+      <div className="pointer-events-none relative z-10 flex flex-col items-center justify-center gap-3">
+        <div className="flex size-16 items-center justify-center rounded-pill border border-rule bg-paper-2 text-accent shadow-part">
           {source === "mic" ? (
-            <Mic className="size-8 text-white animate-pulse" />
+            <Mic className="size-7" aria-hidden="true" />
           ) : source === "demo" ? (
-            <Radio className="size-8 text-white animate-pulse" />
+            <Radio className="size-7" aria-hidden="true" />
           ) : source === "file" ? (
-            <Disc3 className={`size-9 text-white ${playing ? "animate-spin" : ""}`} style={{ animationDuration: "6s" }} />
+            <Disc3
+              className={`size-8 ${playing ? "animate-spin" : ""}`}
+              style={{ animationDuration: "8s" }}
+              aria-hidden="true"
+            />
           ) : (
-            <AudioLines className="size-8 text-white/80" />
+            <AudioLines className="size-7" aria-hidden="true" />
           )}
         </div>
-        <span className="rounded-full border border-white/10 bg-black/40 px-3 py-1 font-mono text-[10px] uppercase tracking-widest text-white/75 backdrop-blur-md">
-          {source === "mic"
-            ? "Live Microphone"
-            : source === "demo"
-              ? "Analog Synth Pulse"
-              : source === "file"
-                ? "Direct Browser Audio"
-                : "Ready"}
+        <span className="rounded-pill border border-rule bg-paper-2 px-3 py-1 text-xs font-medium text-ink-2">
+          {statusLabel}
         </span>
       </div>
     </div>

@@ -1,11 +1,11 @@
-import { useState } from "react";
-import { AudioLines, Mic, Upload, Youtube } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useRef, useState } from "react";
+import { AudioLines, Link2, Mic, Radio, Upload } from "lucide-react";
+import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
 import { useAuraStore } from "@/lib/visualizer/store";
-import { THEMES, themeById } from "@/lib/visualizer/themes";
+import { THEMES } from "@/lib/visualizer/themes";
 import { MODES } from "@/lib/visualizer/types";
-import { prewarmYouTubeStream } from "@/lib/youtube";
+import { inspectYouTubeInput, isExtensionEnv, prewarmYouTubeStream } from "@/lib/youtube";
 
 export function StartOverlay({
   onMic,
@@ -20,200 +20,324 @@ export function StartOverlay({
 }) {
   const [ytUrl, setYtUrl] = useState("");
   const [linkMode, setLinkMode] = useState<"auto" | "single" | "playlist">("auto");
+  const [localError, setLocalError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
   const error = useAuraStore((s) => s.error);
+  const setError = useAuraStore((s) => s.setError);
   const busy = useAuraStore((s) => s.busy);
   const mode = useAuraStore((s) => s.mode);
   const setMode = useAuraStore((s) => s.setMode);
   const themeId = useAuraStore((s) => s.themeId);
   const setThemeId = useAuraStore((s) => s.setThemeId);
-  const activeTheme = themeById(themeId);
+  const sensitivity = useAuraStore((s) => s.sensitivity);
+  const setSensitivity = useAuraStore((s) => s.setSensitivity);
+
+  const inspection = inspectYouTubeInput(ytUrl);
+  const inExtension = isExtensionEnv();
+
+  let detectionHint = "Supports YouTube videos, YouTube Music tracks, and full playlists.";
+  if (inspection.kind === "invalid") {
+    detectionHint = "Paste a YouTube watch, youtu.be, or playlist URL.";
+  } else if (inspection.kind === "single") {
+    detectionHint = "Single track detected. Ready to launch.";
+  } else if (inspection.kind === "playlist") {
+    detectionHint = "Playlist detected. Full track queue will load automatically.";
+  } else if (inspection.kind === "video-in-playlist") {
+    if (linkMode === "single") {
+      detectionHint = "Track in playlist detected. Playing only this single track.";
+    } else if (linkMode === "playlist") {
+      detectionHint = "Track in playlist detected. Loading the full playlist from this song.";
+    } else if (inspection.isRadioMix) {
+      detectionHint = "Radio mix detected. Auto plays the single track; choose Playlist for the mix.";
+    } else {
+      detectionHint = "Track in playlist detected. Auto loads the full playlist from this song.";
+    }
+  }
+
+  const activeError = localError || error;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = ytUrl.trim();
+    if (!trimmed) {
+      setLocalError("Paste a YouTube video or playlist URL to launch.");
+      inputRef.current?.focus();
+      return;
+    }
+    if (!inspection.valid) {
+      setLocalError("That link does not look like a YouTube video or playlist URL.");
+      inputRef.current?.focus();
+      return;
+    }
+    setLocalError(null);
+    onYoutube(trimmed, linkMode);
+  };
 
   return (
-    <div
-      className={cn(
-        "relative z-10 flex w-full max-w-2xl flex-col items-center justify-center p-6 text-center animate-in fade-in slide-in-from-bottom-8 duration-700"
-      )}
-    >
-      <div className="flex w-full flex-col items-center justify-center">
-        <div
-          className="stagger-in inline-flex items-center rounded-full border border-white/10 bg-white/5 px-3.5 py-1 text-[11px] font-mono uppercase tracking-[0.25em] text-fg/80 backdrop-blur-md"
-          style={{
-            boxShadow: `0 0 24px rgba(${activeTheme.glow.join(",")}, 0.18)`,
-          }}
-        >
-          <span>Client-Side Audio Studio</span>
-        </div>
-
-        <h1
-          className="stagger-in mt-4 font-display text-5xl font-bold leading-tight tracking-display text-fg sm:text-7xl"
-          style={{
-            textShadow: `0 0 50px rgba(${activeTheme.glow.join(",")}, 0.35)`,
-          }}
-        >
-          AURA
-        </h1>
-        <p className="stagger-in mt-3 max-w-md text-sm sm:text-base leading-relaxed text-muted text-pretty">
-          Direct browser playback with real-time reactive visuals. Paste a YouTube link, drop a local audio file, or speak into your mic.
-        </p>
-
-        <form
-          className="mt-5 sm:mt-7 flex w-full max-w-xl flex-col gap-2.5 sm:gap-3 rounded-2xl sm:rounded-3xl border border-white/10 bg-bg-elevated/60 p-3 sm:p-4 shadow-[0_20px_70px_rgba(0,0,0,0.65)] backdrop-blur-2xl transition-all focus-within:border-white/25"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (ytUrl.trim()) {
-              onYoutube(ytUrl.trim(), linkMode);
-            }
-          }}
-        >
-          {/* Top row: Input + Play Button */}
-          <div className="flex w-full items-center gap-2">
-            <div className="flex flex-1 items-center rounded-2xl border border-white/10 bg-black/50 px-3 sm:px-4 transition-colors focus-within:border-white/25">
-              <Youtube className="mr-2 sm:mr-3 size-4 sm:size-5 shrink-0" style={{ color: activeTheme.accentHex }} />
-              <input
-                type="text"
-                placeholder="Paste YouTube video or playlist link..."
-                value={ytUrl}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setYtUrl(val);
-                  prewarmYouTubeStream(val);
-                }}
-                className="h-11 sm:h-12 flex-1 bg-transparent text-xs sm:text-base text-fg outline-none placeholder:text-muted/50"
-                disabled={busy}
-              />
-            </div>
-            <Button
-              type="submit"
-              variant="primary"
-              className="h-11 sm:h-12 rounded-2xl px-4 sm:px-7 text-xs sm:text-sm font-semibold text-black shadow-xl shrink-0 transition-transform active:scale-95"
-              style={{
-                backgroundColor: activeTheme.accentHex,
-                boxShadow: `0 0 25px rgba(${activeTheme.glow.join(",")}, 0.4)`,
-              }}
-              disabled={busy || !ytUrl.trim()}
+    <div className="relative z-10 flex h-full w-full flex-col justify-between overflow-y-auto">
+      {/* Top Studio Header Bar */}
+      <header className="studio-bar shrink-0">
+        <div className="container flex min-h-14 flex-wrap items-center justify-between gap-2.5 py-2 sm:gap-4">
+          <div className="flex items-center gap-2.5">
+            <span
+              className="flex size-8 items-center justify-center rounded-part border border-rule bg-well text-accent"
+              aria-hidden="true"
             >
-              {busy ? (
-                <div className="size-5 animate-spin rounded-full border-2 border-black border-t-transparent" />
-              ) : (
-                "Launch"
-              )}
-            </Button>
+              <AudioLines className="size-4" />
+            </span>
+            <span className="font-display text-lg font-medium tracking-display text-ink">
+              AURA
+            </span>
+            <span className="text-sm text-muted">
+              {inExtension ? "Chrome Extension" : "Audio Studio"}
+            </span>
           </div>
 
-          {/* Bottom row: Explicit Single vs Playlist options */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-1">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-muted/70">
-              Playback Mode:
-            </span>
-            <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/40 p-1">
-              {(
-                [
-                  { id: "auto", label: "Auto-detect" },
-                  { id: "single", label: "Single Track" },
-                  { id: "playlist", label: "Playlist" },
-                ] as const
-              ).map((opt) => (
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
+            <div role="tablist" aria-label="Visualizer scope mode" className="seg-rail max-w-full">
+              {MODES.map((m) => (
                 <button
-                  key={opt.id}
+                  key={m.id}
                   type="button"
-                  onClick={() => setLinkMode(opt.id)}
-                  className={cn(
-                    "rounded-lg px-3 py-1 text-xs font-medium transition-all",
-                    linkMode === opt.id
-                      ? "bg-white/15 text-white shadow-sm"
-                      : "text-muted hover:text-fg"
-                  )}
+                  role="tab"
+                  aria-selected={mode === m.id}
+                  onClick={() => setMode(m.id)}
+                  className={cn("seg-item", mode === m.id && "seg-item--accent")}
                 >
-                  {opt.label}
+                  {m.label}
                 </button>
               ))}
             </div>
+
+            <div className="flex items-center gap-2" role="group" aria-label="Studio theme palette">
+              {THEMES.map((t) => {
+                const selected = themeId === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    title={t.name}
+                    aria-label={`${t.name} palette`}
+                    aria-pressed={selected}
+                    onClick={() => setThemeId(t.id)}
+                    className={cn(
+                      "icon-hit size-5 rounded-pill border transition-transform duration-200",
+                      t.swatchClass,
+                      selected
+                        ? "border-ink ring-2 ring-focus ring-offset-2 ring-offset-paper-2"
+                        : "border-rule opacity-80 hover:opacity-100"
+                    )}
+                  />
+                );
+              })}
+            </div>
           </div>
-        </form>
-
-        {/* Source Buttons */}
-        <div className="mt-6 flex w-full max-w-xl flex-wrap items-center justify-center gap-3">
-          <Button
-            variant="ghost"
-            className="h-11 rounded-2xl bg-white/[0.04] hover:bg-white/[0.1] backdrop-blur-md border border-white/10 px-5"
-            onClick={onUpload}
-            disabled={busy}
-          >
-            <Upload className="mr-2 size-4" style={{ color: activeTheme.accentHex }} />
-            Open Local Audio/Video
-          </Button>
-          <Button
-            variant="ghost"
-            className="h-11 rounded-2xl bg-white/[0.04] hover:bg-white/[0.1] backdrop-blur-md border border-white/10 px-5"
-            onClick={onMic}
-            disabled={busy}
-          >
-            <Mic className="mr-2 size-4" style={{ color: activeTheme.accentHex }} />
-            Live Microphone
-          </Button>
-          <Button
-            variant="ghost"
-            className="h-11 rounded-2xl bg-white/[0.04] hover:bg-white/[0.1] backdrop-blur-md border border-white/10 px-5"
-            onClick={onDemo}
-            disabled={busy}
-          >
-            <AudioLines className="mr-2 size-4" style={{ color: activeTheme.accentHex }} />
-            Synth Demo Pulse
-          </Button>
         </div>
+      </header>
 
-        {/* Visualizer Preview Mode & Theme Selector right on the home screen */}
-        <div className="mt-8 flex flex-col items-center gap-3 rounded-2xl border border-white/10 bg-black/35 px-5 py-3.5 backdrop-blur-xl">
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            {MODES.map((m) => (
+      {/* Main Machined Studio Launch Workbench */}
+      <main className="container flex flex-1 items-center py-6 sm:py-8 lg:py-10">
+        <div className="grid w-full grid-cols-1 items-center gap-6 lg:grid-cols-12 lg:gap-10">
+          {/* Left Column: Statement + Local Sources */}
+          <div className="flex flex-col gap-5 lg:col-span-6 lg:gap-6">
+            <div className="flex flex-col gap-3">
+              <h1 className="font-display text-display font-normal tracking-display text-ink">
+                Sound, made visible.
+              </h1>
+              <p className="max-w-[52ch] text-md leading-relaxed text-muted">
+                Play any YouTube single track or full playlist, open a local media file, or feed live microphone audio into six real-time scopes.
+              </p>
+            </div>
+
+            {/* Direct Source Deck */}
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               <button
-                key={m.id}
                 type="button"
-                onClick={() => setMode(m.id)}
-                className={cn(
-                  "rounded-full px-3 py-1 text-xs font-medium transition-all",
-                  mode === m.id
-                    ? "bg-white/20 text-white shadow-inner"
-                    : "text-white/50 hover:bg-white/10 hover:text-white"
-                )}
+                onClick={onUpload}
+                disabled={busy}
+                className="btn-machined"
               >
-                {m.label}
+                <Upload className="size-4 text-accent" aria-hidden="true" />
+                <span>Open local file</span>
               </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-2.5">
-            {THEMES.map((t) => (
               <button
-                key={t.id}
                 type="button"
-                onClick={() => setThemeId(t.id)}
-                title={t.name}
-                aria-label={t.name}
-                className={cn(
-                  "size-5 rounded-full border border-white/25 transition-transform hover:scale-115",
-                  themeId === t.id && "scale-115 ring-2 ring-white ring-offset-2 ring-offset-black"
-                )}
-                style={{
-                  background: `linear-gradient(135deg, rgb(${t.low.join()}), rgb(${t.high.join()}))`,
-                }}
-              />
-            ))}
-          </div>
-        </div>
+                onClick={onMic}
+                disabled={busy}
+                className="btn-machined"
+              >
+                <Mic className="size-4 text-accent" aria-hidden="true" />
+                <span>Live microphone</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDemo}
+                disabled={busy}
+                className="btn-machined"
+              >
+                <Radio className="size-4 text-accent" aria-hidden="true" />
+                <span>Synth pulse</span>
+              </button>
+            </div>
 
-        {error ? (
-          <p
-            role="alert"
-            className="mt-6 max-w-md rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-xs sm:text-sm leading-snug text-danger"
+            {/* Desktop Keyboard Reference (hidden on narrow touch screens) */}
+            <dl className="hidden flex-wrap items-center gap-x-6 gap-y-2 border-t border-rule pt-4 text-sm text-muted md:flex">
+              <div className="flex items-center gap-2">
+                <dt>
+                  <kbd className="studio-kbd">Space</kbd>
+                </dt>
+                <dd>Play or pause</dd>
+              </div>
+              <div className="flex items-center gap-2">
+                <dt>
+                  <kbd className="studio-kbd">F</kbd>
+                </dt>
+                <dd>Fullscreen</dd>
+              </div>
+              <div className="flex items-center gap-2">
+                <dt>
+                  <kbd className="studio-kbd">M</kbd>
+                </dt>
+                <dd>Microphone</dd>
+              </div>
+              <div className="flex items-center gap-2">
+                <dt>
+                  <kbd className="studio-kbd">1 to 6</kbd>
+                </dt>
+                <dd>Visual modes</dd>
+              </div>
+            </dl>
+          </div>
+
+          {/* Right Column: Ribbon Machined YouTube Input Console */}
+          <section
+            aria-label="YouTube link deck"
+            className="studio-panel flex flex-col gap-5 p-5 sm:p-6 lg:col-span-6"
           >
-            {error}
-          </p>
-        ) : (
-          <p className="mt-6 font-mono text-[11px] text-subtle opacity-65">
-            Space play/pause · F fullscreen · M mic · 1–6 visual modes
-          </p>
-        )}
-      </div>
+            <div className="flex items-center gap-2.5 border-b border-rule pb-4">
+              <Link2 className="size-4 shrink-0 text-accent" aria-hidden="true" />
+              <h2 className="font-display text-title font-medium text-ink">
+                YouTube single or playlist
+              </h2>
+            </div>
+
+            <form className="flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
+              <div className="flex flex-col gap-2">
+                <label htmlFor="aura-yt-input" className="text-sm font-medium text-ink-2">
+                  Track or playlist URL
+                </label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    ref={inputRef}
+                    id="aura-yt-input"
+                    name="youtubeUrl"
+                    type="url"
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="https://youtube.com/watch?v=… or playlist URL"
+                    value={ytUrl}
+                    aria-invalid={Boolean(activeError) || inspection.kind === "invalid"}
+                    aria-describedby="aura-yt-helper"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setYtUrl(val);
+                      if (localError) setLocalError(null);
+                      if (error) setError(null);
+                      prewarmYouTubeStream(val);
+                    }}
+                    disabled={busy}
+                    className="studio-input sm:flex-1"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    aria-busy={busy}
+                    className="btn-primary shrink-0"
+                  >
+                    {busy ? (
+                      <>
+                        <span className="studio-spinner keep-motion" aria-hidden="true" />
+                        <span>Loading…</span>
+                      </>
+                    ) : (
+                      <span>Launch</span>
+                    )}
+                  </button>
+                </div>
+
+                {/* Reserved helper / error line (F14) */}
+                <p
+                  id="aura-yt-helper"
+                  role={activeError ? "alert" : "status"}
+                  aria-live="polite"
+                  className={cn(
+                    "min-h-[1lh] text-sm leading-snug",
+                    activeError || inspection.kind === "invalid" ? "text-error" : "text-muted"
+                  )}
+                >
+                  {activeError || detectionHint}
+                </p>
+              </div>
+
+              {/* Explicit Playback Mode Switcher */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule-2 pt-4">
+                <span className="text-sm font-medium text-muted">Playback mode</span>
+                <div role="radiogroup" aria-label="Playback mode" className="seg-rail">
+                  {(
+                    [
+                      { id: "auto", label: "Auto" },
+                      { id: "single", label: "Single track" },
+                      { id: "playlist", label: "Playlist" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={linkMode === opt.id}
+                      onClick={() => setLinkMode(opt.id)}
+                      className="seg-item"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Machined Gain Fader Preview */}
+              <div className="studio-well flex items-center justify-between gap-4 px-4 py-2">
+                <label htmlFor="aura-idle-gain" className="shrink-0 text-sm font-medium text-muted">
+                  Input gain
+                </label>
+                <div className="max-w-52 flex-1">
+                  <Slider
+                    id="aura-idle-gain"
+                    min={0.4}
+                    max={2.4}
+                    step={0.05}
+                    value={[sensitivity]}
+                    onValueChange={(v) => setSensitivity(v[0] ?? 1.2)}
+                    aria-label="Visualizer input gain"
+                  />
+                </div>
+                <span className="num w-11 text-right font-outlier text-sm text-ink">
+                  {sensitivity.toFixed(1)}×
+                </span>
+              </div>
+            </form>
+          </section>
+        </div>
+      </main>
+
+      {/* Quiet bottom status bar */}
+      <footer className="shrink-0 border-t border-rule-2 bg-paper">
+        <div className="container flex min-h-11 items-center justify-between gap-4 py-2 text-sm text-muted">
+          <span>Direct playback with real-time FFT spectrum</span>
+          <span className="num font-outlier text-xs text-muted">2048-point FFT</span>
+        </div>
+      </footer>
     </div>
   );
 }

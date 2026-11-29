@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import {
   AudioLines,
   BarChart3,
@@ -53,105 +53,46 @@ export function ControlDock({
   const playing = useAuraStore((s) => s.playing);
   const mode = useAuraStore((s) => s.mode);
   const themeId = useAuraStore((s) => s.themeId);
-  const sensitivity = useAuraStore((s) => s.sensitivity);
   const volume = useAuraStore((s) => s.volume);
   const fileName = useAuraStore((s) => s.fileName);
   const duration = useAuraStore((s) => s.duration);
   const currentTime = useAuraStore((s) => s.currentTime);
   const fullscreen = useAuraStore((s) => s.fullscreen);
-  const panel = useAuraStore((s) => s.panel);
   const setMode = useAuraStore((s) => s.setMode);
   const setThemeId = useAuraStore((s) => s.setThemeId);
-  const setSensitivity = useAuraStore((s) => s.setSensitivity);
   const setVolume = useAuraStore((s) => s.setVolume);
-  const setPanel = useAuraStore((s) => s.setPanel);
-  const setUiPinned = useAuraStore((s) => s.setUiPinned);
 
-  const [visible, setVisible] = useState(true);
-  const hideTimer = useRef<number | null>(null);
-  const pinned = useRef(false);
-  const active = source !== "idle";
-
-  useEffect(() => {
-    if (!active) {
-      setVisible(true);
-      return;
-    }
-    const bump = () => {
-      if (pinned.current) {
-        setVisible(true);
-        return;
-      }
-      setVisible(true);
-      if (hideTimer.current) window.clearTimeout(hideTimer.current);
-      hideTimer.current = window.setTimeout(() => setVisible(false), 2800);
-    };
-    bump();
-    window.addEventListener("mousemove", bump);
-    window.addEventListener("pointerdown", bump);
-    return () => {
-      window.removeEventListener("mousemove", bump);
-      window.removeEventListener("pointerdown", bump);
-      if (hideTimer.current) window.clearTimeout(hideTimer.current);
-    };
-  }, [active]);
-
-  if (!active) return null;
+  if (source === "idle") return null;
 
   const canTransport = source === "file" || source === "demo" || source === "youtube";
   const hasTimeline = source === "file" || source === "youtube";
-  const progress = duration > 0 ? currentTime / duration : 0;
+  const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
 
   return (
-    <div
-      className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-0 z-20 dock-safe px-4",
-        "transition-[opacity,transform] duration-fast ease-smooth-out",
-        visible ? "opacity-100" : "opacity-0 translate-y-2"
-      )}
-    >
-      <div
-        className="pointer-events-auto mx-auto flex w-full max-w-3xl flex-col gap-2"
-        onMouseEnter={() => {
-          pinned.current = true;
-          setUiPinned(true);
-          setVisible(true);
-        }}
-        onMouseLeave={() => {
-          pinned.current = false;
-          setUiPinned(false);
-        }}
-      >
-        {hasTimeline ? (
-          <div className="flex items-center gap-3 px-1">
+    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 px-4">
+      <div className="studio-dock pointer-events-auto mx-auto flex w-full max-w-3xl flex-col gap-2 p-3">
+        {hasTimeline && (
+          <div className="flex items-center justify-between gap-3 px-1">
             <p className="min-w-0 flex-1 truncate text-xs text-muted">{fileName}</p>
-            <p className="shrink-0 font-mono text-xs tabular-nums text-subtle">
+            <p className="num shrink-0 font-outlier text-xs text-muted">
               {formatTime(currentTime)} / {formatTime(duration)}
             </p>
           </div>
-        ) : null}
+        )}
 
-        {hasTimeline ? (
-          <button
-            type="button"
+        {hasTimeline && (
+          <Slider
+            min={0}
+            max={1}
+            step={0.002}
+            value={[progress]}
+            onValueChange={(v) => onSeek(v[0] ?? 0)}
             aria-label="Seek"
-            className="relative h-3 w-full"
-            onClick={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const ratio = (e.clientX - rect.left) / rect.width;
-              onSeek(ratio);
-            }}
-          >
-            <span className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-fg/10">
-              <span
-                className="block h-full bg-accent"
-                style={{ width: `${Math.min(100, progress * 100)}%` }}
-              />
-            </span>
-          </button>
-        ) : null}
+            className="h-7"
+          />
+        )}
 
-        <div className="flex flex-wrap items-center gap-1 rounded-2xl bg-bg-elevated/90 p-2 shadow-panel">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Tip label={source === "mic" ? "Listening" : "Microphone"}>
             <Button
               size="icon"
@@ -160,17 +101,12 @@ export function ControlDock({
               aria-pressed={source === "mic"}
               onClick={onMic}
             >
-              <Mic className="size-4" />
+              <Mic className="size-4" aria-hidden="true" />
             </Button>
           </Tip>
           <Tip label="Open a track">
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label="Open a track"
-              onClick={onUpload}
-            >
-              <Upload className="size-4" />
+            <Button size="icon" variant="ghost" aria-label="Open a track" onClick={onUpload}>
+              <Upload className="size-4" aria-hidden="true" />
             </Button>
           </Tip>
           {canTransport ? (
@@ -181,51 +117,37 @@ export function ControlDock({
                 aria-label={playing ? "Pause" : "Play"}
                 onClick={onPlayPause}
               >
-                <span className="relative size-4">
-                  <Pause
-                    className={cn(
-                      "absolute inset-0 size-4 transition-[opacity,transform,filter] duration-fast ease-in-out",
-                      playing
-                        ? "opacity-100 scale-100 blur-0"
-                        : "opacity-0 scale-[0.25] blur-[4px]"
-                    )}
-                  />
-                  <Play
-                    className={cn(
-                      "absolute inset-0 size-4 ml-px transition-[opacity,transform,filter] duration-fast ease-in-out",
-                      playing
-                        ? "opacity-0 scale-[0.25] blur-[4px]"
-                        : "opacity-100 scale-100 blur-0"
-                    )}
-                  />
-                </span>
+                {playing ? (
+                  <Pause className="size-4" aria-hidden="true" />
+                ) : (
+                  <Play className="size-4" aria-hidden="true" />
+                )}
               </Button>
             </Tip>
           ) : (
-            <span className="inline-flex size-11 items-center justify-center text-muted">
-              <AudioLines className="size-4" />
+            <span className="inline-flex size-9 items-center justify-center text-muted">
+              <AudioLines className="size-4" aria-hidden="true" />
             </span>
           )}
 
           <div className="ml-2 flex items-center gap-2 pr-2">
-            <Tip label="Volume">
-              <SlidersHorizontal className="size-3 text-muted" />
-            </Tip>
-            <div className="w-16 sm:w-24">
+            <SlidersHorizontal className="size-3.5 text-muted" aria-hidden="true" />
+            <div className="w-20">
               <Slider
                 min={0}
                 max={1}
                 step={0.01}
                 value={[volume]}
-                onValueChange={(v) => setVolume(v[0] ?? 0.7)}
+                onValueChange={(v) => setVolume(v[0] ?? 0.78)}
                 aria-label="Volume"
+                className="h-8"
               />
             </div>
           </div>
 
-          <span className="mx-1 hidden h-5 w-px bg-border sm:block" />
+          <span className="mx-1 hidden h-5 w-px bg-rule sm:block" aria-hidden="true" />
 
-          <div role="tablist" aria-label="Visualization mode" className="flex items-center">
+          <div role="tablist" aria-label="Visualization mode" className="flex items-center gap-1">
             {MODES.map(({ id, label }) => {
               const Icon = MODE_ICONS[id];
               const on = mode === id;
@@ -234,40 +156,36 @@ export function ControlDock({
                   <Button
                     size="icon"
                     variant={on ? "quiet" : "ghost"}
+                    role="tab"
                     aria-label={label}
-                    aria-pressed={on}
+                    aria-selected={on}
                     onClick={() => setMode(id)}
                   >
-                    <Icon className="size-4" />
+                    <Icon className="size-4" aria-hidden="true" />
                   </Button>
                 </Tip>
               );
             })}
           </div>
 
-          <span className="mx-1 hidden h-5 w-px bg-border sm:block" />
+          <span className="mx-1 hidden h-5 w-px bg-rule sm:block" aria-hidden="true" />
 
-          <div className="hidden items-center gap-1 sm:flex" aria-label="Color theme">
+          <div className="hidden items-center gap-1.5 sm:flex" role="group" aria-label="Color theme">
             {THEMES.map((theme) => (
               <Tip key={theme.id} label={theme.name}>
                 <button
                   type="button"
-                  aria-label={theme.name}
+                  aria-label={`${theme.name} palette`}
                   aria-pressed={themeId === theme.id}
                   onClick={() => setThemeId(theme.id)}
                   className={cn(
-                    "relative size-9 rounded-md transition-[background-color,transform] duration-quick ease-out hover:bg-fg/10 active:scale-[0.96]",
-                    themeId === theme.id && "bg-fg/10"
+                    "icon-hit size-5 rounded-pill border transition-transform duration-150",
+                    theme.swatchClass,
+                    themeId === theme.id
+                      ? "border-ink ring-2 ring-focus ring-offset-2 ring-offset-paper-2"
+                      : "border-rule opacity-80 hover:opacity-100"
                   )}
-                >
-                  <span
-                    className={cn(
-                      "mx-auto block size-3.5 rounded-full",
-                      theme.swatchClass,
-                      themeId === theme.id && "ring-2 ring-fg ring-offset-2 ring-offset-bg-elevated"
-                    )}
-                  />
-                </button>
+                />
               </Tip>
             ))}
           </div>
@@ -281,9 +199,9 @@ export function ControlDock({
                 onClick={onFullscreen}
               >
                 {fullscreen ? (
-                  <Minimize2 className="size-4" />
+                  <Minimize2 className="size-4" aria-hidden="true" />
                 ) : (
-                  <Maximize2 className="size-4" />
+                  <Maximize2 className="size-4" aria-hidden="true" />
                 )}
               </Button>
             </Tip>

@@ -1,11 +1,11 @@
 import type { VizSource } from "./types";
-import { extractVideoId, getApiBaseUrl, isStaticHostingEnv } from "../youtube";
+import { extractVideoId, getApiBaseUrl, isExtensionEnv, isStaticHostingEnv } from "../youtube";
 
 const FFT_SIZE = 2048;
 const BAND_COUNT = 96;
 const WAVE_COUNT = 256;
-const MIN_HZ = 30;
-const MAX_HZ = 16000;
+const MIN_HZ = 32;
+const MAX_HZ = 12000;
 
 type DemoVoice = {
   stop: (when: number) => void;
@@ -30,6 +30,25 @@ export class AudioEngine {
   private logIndex0 = new Float32Array(BAND_COUNT);
   private logIndex1 = new Float32Array(BAND_COUNT);
   private prevRawBands = new Float32Array(BAND_COUNT);
+
+  // Real hardware FFT frames streamed directly from YouTube's <video> element via MV3 yt-audio-tap.js
+  private extFreqBytes: Uint8Array | null = null;
+  private extTimeBytes: Uint8Array | null = null;
+  private extLogIndex0 = new Float32Array(BAND_COUNT);
+  private extLogIndex1 = new Float32Array(BAND_COUNT);
+  private extSampleRate = 0;
+  private extBinCount = 0;
+  private extPlaying = false;
+  private lastExtFftMs = 0;
+  private extSignalActive = false;
+  extDebug = {
+    tapMode: "none",
+    ctxState: "none",
+    frames: 0,
+    nonZeroFrames: 0,
+    lastSum: 0,
+  };
+
   private input: GainNode | null = null;
   private master: GainNode | null = null;
   private mediaEl: HTMLVideoElement | null = null;
@@ -41,9 +60,6 @@ export class AudioEngine {
   private demoVoices: DemoVoice[] = [];
   private nextKick = 0;
   private objectUrl: string | null = null;
-  private ytTrackHash = 128;
-  private ytBpm = 124;
-  private reactiveClock = 0;
   private ytStreamFailed = false;
   private currentYtVideoId: string | null = null;
   private wantPlaying = false;
@@ -73,6 +89,10 @@ export class AudioEngine {
     return Boolean(this.tabStream && this.tabSource);
   }
 
+  get hasExternalFft() {
+    return this.extSignalActive && performance.now() - this.lastExtFftMs < 800;
+  }
+
   setHandlers(handlers: {
     onMeta?: (duration: number) => void;
     onTime?: (current: number, duration: number) => void;
@@ -85,6 +105,65 @@ export class AudioEngine {
     this.onEnded = handlers.onEnded ?? null;
     this.onTabAudioChange = handlers.onTabAudioChange ?? null;
     this.onStreamStateChange = handlers.onStreamStateChange ?? null;
+  }
+
+  /**
+   * Receives bit-exact real hardware FFT data streamed at 60 FPS from our MV3 content script
+   * (`yt-audio-tap.js`) attached directly to YouTube's <video> element inside the embed iframe.
+   */
+  pushExternalFft(
+    freq: Uint8Array | null,
+    time: Uint8Array | null,
+    sampleRate: number,
+    playing: boolean,
+    meta?: { tapMode?: string; ctxState?: string }
+  ) {
+    this.extPlaying = playing;
+    this.lastExtFftMs = performance.now();
+    this.extDebug.frames++;
+    if (meta?.tapMode) this.extDebug.tapMode = meta.tapMode;
+    if (meta?.ctxState) this.extDebug.ctxState = meta.ctxState;
+
+    if (!playing || !freq || freq.length === 0) {
+      this.extDebug.lastSum = 0;
+      return;
+    }
+
+    if (sampleRate !== this.extSampleRate || freq.length !== this.extBinCount) {
+      this.extSampleRate = sampleRate || 48000;
+      this.extBinCount = freq.length;
+      this.buildLogMapInto(this.extSampleRate, this.extBinCount, this.extLogIndex0, this.extLogIndex1);
+    }
+
+    this.extFreqBytes = freq;
+    this.extTimeBytes = time;
+
+    // Detect genuine non-silent audio signal to mark Live FFT active
+    let sum = 0;
+    const lim = Math.min(128, freq.length);
+    for (let i = 0; i < lim; i++) sum += freq[i];
+    this.extDebug.lastSum = sum;
+
+    if (sum >= 4) {
+      this.extDebug.nonZeroFrames++;
+      if (!this.extSignalActive) {
+        this.extSignalActive = true;
+        this.ytStreamActive = true;
+        this.onStreamStateChange?.(true);
+      }
+    }
+  }
+
+  clearExternalFft() {
+    this.extFreqBytes = null;
+    this.extTimeBytes = null;
+    this.extPlaying = false;
+    this.lastExtFftMs = 0;
+    if (this.extSignalActive) {
+      this.extSignalActive = false;
+      this.ytStreamActive = false;
+      this.onStreamStateChange?.(false);
+    }
   }
 
   ensureContext() {
@@ -106,13 +185,16 @@ export class AudioEngine {
       this.master.gain.value = 0.78;
       this.input.connect(this.analyser);
       this.analyser.connect(this.master);
-      this.buildLogMap();
+      this.buildLogMapInto(
+        this.ctx.sampleRate,
+        this.analyser.frequencyBinCount,
+        this.logIndex0,
+        this.logIndex1
+      );
       this.bindVisibility();
     }
     if (this.ctx.state === "suspended") {
-      void this.ctx.resume().catch(() => {
-        // Ignore if called outside user gesture
-      });
+      void this.ctx.resume().catch(() => { });
     }
     return this.ctx;
   }
@@ -121,15 +203,15 @@ export class AudioEngine {
     try {
       const ctx = this.ensureContext();
       if (ctx.state === "suspended") {
-        void ctx.resume().catch(() => {});
+        void ctx.resume().catch(() => { });
       }
-      const el = this.ensureMediaElement();
-      if (el && this.source === "youtube" && this.wantPlaying && el.paused && el.src) {
-        void el.play().catch(() => {});
+      if (!isExtensionEnv()) {
+        const el = this.ensureMediaElement();
+        if (el && this.source === "youtube" && this.wantPlaying && el.paused && el.src) {
+          void el.play().catch(() => { });
+        }
       }
-    } catch {
-      // Ignore if AudioContext is unavailable
-    }
+    } catch { }
   }
 
   private getExpectedYtTime(): number {
@@ -162,7 +244,7 @@ export class AudioEngine {
           if (target > 0.15) {
             try {
               el.currentTime = target;
-            } catch {}
+            } catch { }
           }
         }
       });
@@ -171,18 +253,14 @@ export class AudioEngine {
           this.clearStreamFallbackTimer();
           this.ytStreamActive = true;
           this.ytStreamFailed = false;
-          if (this.ctx?.state === "suspended") {
-            void this.ctx.resume().catch(() => {});
-          }
+          if (this.ctx?.state === "suspended") void this.ctx.resume().catch(() => { });
           const target = this.getExpectedYtTime();
           if (target > 0.15 && Math.abs(el.currentTime - target) > 0.2) {
             try {
               el.currentTime = target;
-            } catch {}
+            } catch { }
           }
-          if (this.wantPlaying && el.paused) {
-            void el.play().catch(() => {});
-          }
+          if (this.wantPlaying && el.paused) void el.play().catch(() => { });
         }
       });
       el.addEventListener("canplay", () => {
@@ -191,18 +269,14 @@ export class AudioEngine {
           this.ytStreamActive = true;
           this.ytStreamFailed = false;
           this.onStreamStateChange?.(true);
-          if (this.ctx?.state === "suspended") {
-            void this.ctx.resume().catch(() => {});
-          }
+          if (this.ctx?.state === "suspended") void this.ctx.resume().catch(() => { });
           const target = this.getExpectedYtTime();
           if (target > 0.15 && Math.abs(el.currentTime - target) > 0.2) {
             try {
               el.currentTime = target;
-            } catch {}
+            } catch { }
           }
-          if (this.wantPlaying && el.paused) {
-            void el.play().catch(() => {});
-          }
+          if (this.wantPlaying && el.paused) void el.play().catch(() => { });
         }
       });
       el.addEventListener("playing", () => {
@@ -211,9 +285,7 @@ export class AudioEngine {
           this.ytStreamActive = true;
           this.ytStreamFailed = false;
           this.onStreamStateChange?.(true);
-          if (this.ctx?.state === "suspended") {
-            void this.ctx.resume().catch(() => {});
-          }
+          if (this.ctx?.state === "suspended") void this.ctx.resume().catch(() => { });
         }
       });
       el.addEventListener("timeupdate", () => {
@@ -227,15 +299,12 @@ export class AudioEngine {
         }
       });
       el.addEventListener("error", () => {
-        // If error is MEDIA_ERR_ABORTED (1) from switching tracks, ignore it
-        if (el.error && el.error.code === 1) {
-          return;
-        }
+        if (el.error && el.error.code === 1) return;
         if (this.source === "youtube") {
           this.clearStreamFallbackTimer();
-          this.ytStreamActive = false;
+          this.ytStreamActive = this.extSignalActive;
           this.ytStreamFailed = true;
-          this.onStreamStateChange?.(false);
+          if (!this.extSignalActive) this.onStreamStateChange?.(false);
         }
       });
       this.mediaEl = el;
@@ -256,6 +325,7 @@ export class AudioEngine {
 
   async startMic() {
     await this.ensureContext();
+    this.clearExternalFft();
     this.stopAllSources({ keepMaster: false });
     if (!this.ctx || !this.input) throw new Error("Audio context is not available.");
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -277,6 +347,7 @@ export class AudioEngine {
 
   async loadFile(file: File) {
     await this.ensureContext();
+    this.clearExternalFft();
     this.stopAllSources({ keepMaster: true });
     if (!this.ctx || !this.input || !this.master) {
       throw new Error("Audio engine is not available.");
@@ -298,17 +369,13 @@ export class AudioEngine {
     }
 
     const vid = extractVideoId(ytUrl);
-    if (!vid) {
-      // If ytUrl is a pure playlist URL, wait until a specific track video is resolved
-      return;
-    }
-    const cacheKey = vid;
-    const cleanUrl = `https://www.youtube.com/watch?v=${vid}`;
+    if (!vid) return;
 
-    if (this.source === "youtube" && this.currentYtVideoId === cacheKey) {
+    const cleanUrl = `https://www.youtube.com/watch?v=${vid}`;
+    if (this.source === "youtube" && this.currentYtVideoId === vid) {
       this.wantPlaying = true;
-      if (this.mediaEl && this.mediaEl.paused && this.mediaEl.src) {
-        void this.mediaEl.play().catch(() => {});
+      if (!isExtensionEnv() && this.mediaEl && this.mediaEl.paused && this.mediaEl.src) {
+        void this.mediaEl.play().catch(() => { });
       }
       return;
     }
@@ -317,26 +384,24 @@ export class AudioEngine {
     this.stopAllSources({ keepMaster: true, keepTabAudio: true });
     this.reconnectMaster();
     this.source = "youtube";
-    this.currentYtVideoId = cacheKey;
+    this.currentYtVideoId = vid;
     this.wantPlaying = true;
     this.ytStreamFailed = false;
-    this.ytStreamActive = false;
     this.lastYtSeconds = 0;
     this.lastYtUpdateMs = 0;
-    this.decayToZero(0.1);
+    this.decayToZero(0.15);
 
-    // Silence master speaker output for YouTube so the YouTube IFrame is the single audible source
-    // while AnalyserNode (before master) still receives 100% of any FFT stream or tab audio.
+    // Silence master speaker output for YouTube so the YouTube embed iframe is always
+    // the single audible source while AnalyserNode processes real FFT data.
     this.master.gain.value = 0;
     this.master.gain.setValueAtTime(0, this.ctx.currentTime);
 
-    let hash = 0;
-    for (let i = 0; i < cleanUrl.length; i++) {
-      hash = (hash * 31 + cleanUrl.charCodeAt(i)) | 0;
+    // Inside Chrome Extension, real FFT arrives directly from yt-audio-tap.js inside the YouTube iframe
+    // (or via tabCapture), so never request /api/youtube-stream.
+    if (isExtensionEnv() || isStaticHostingEnv()) {
+      this.ytStreamFailed = true;
+      return;
     }
-    this.ytTrackHash = Math.abs(hash) || 128;
-    this.ytBpm = 112 + (this.ytTrackHash % 25);
-    this.ytStreamActive = false;
 
     const el = this.ensureMediaElement();
     if (!el) return;
@@ -347,22 +412,17 @@ export class AudioEngine {
     }
 
     const apiBase = getApiBaseUrl();
-
-    if (isStaticHostingEnv()) {
-      // On Firebase Hosting (.web.app), there is no backend stream endpoint,
-      // so enable reactive visualizer immediately with zero delay.
-      this.ytStreamFailed = true;
-      return;
-    }
-
-    this.ytStreamFailed = false;
     el.playbackRate = 1.0;
     el.src = `${apiBase}/api/youtube-stream?url=${encodeURIComponent(cleanUrl)}`;
     this.mediaSource?.connect(this.input);
-    void el.play().catch(() => {});
+    void el.play().catch(() => { });
     this.streamFallbackTimer = window.setTimeout(() => {
       this.streamFallbackTimer = null;
-      if (this.source === "youtube" && !this.ytStreamActive && (!this.mediaEl || this.mediaEl.readyState < 2)) {
+      if (
+        this.source === "youtube" &&
+        !this.ytStreamActive &&
+        (!this.mediaEl || this.mediaEl.readyState < 2)
+      ) {
         this.ytStreamFailed = true;
       }
     }, 8000);
@@ -374,16 +434,12 @@ export class AudioEngine {
       this.lastYtSeconds = currentSeconds;
       this.lastYtUpdateMs = performance.now();
     }
-    if (this.source !== "youtube" || !this.mediaEl) return;
+    if (this.source !== "youtube" || !this.mediaEl || isExtensionEnv()) return;
     if (!playing) {
-      if (!this.mediaEl.paused) {
-        this.mediaEl.pause();
-      }
+      if (!this.mediaEl.paused) this.mediaEl.pause();
       return;
     }
-    if (this.ctx?.state === "suspended") {
-      void this.ctx.resume().catch(() => {});
-    }
+    if (this.ctx?.state === "suspended") void this.ctx.resume().catch(() => { });
     if (this.ytStreamFailed && this.mediaEl.readyState < 2) return;
     if (
       typeof currentSeconds === "number" &&
@@ -393,30 +449,24 @@ export class AudioEngine {
       try {
         this.mediaEl.currentTime = Math.max(0, currentSeconds);
         this.mediaEl.playbackRate = 1.0;
-      } catch {
-        // Ignore seek error while buffering
-      }
+      } catch { }
     }
     if (this.wantPlaying && this.mediaEl.paused && this.mediaEl.src) {
-      void this.mediaEl.play().catch(() => {});
+      void this.mediaEl.play().catch(() => { });
     }
   }
 
   syncYoutubeClock(seconds: number, isPlaying: boolean) {
     this.lastYtSeconds = seconds;
     this.lastYtUpdateMs = performance.now();
-    if (this.source !== "youtube" || !this.mediaEl) return;
+    if (this.source !== "youtube" || !this.mediaEl || isExtensionEnv()) return;
     if (!isPlaying || !this.ytIframePlaying) {
-      if (!this.mediaEl.paused) {
-        this.mediaEl.pause();
-      }
+      if (!this.mediaEl.paused) this.mediaEl.pause();
       return;
     }
-    if (this.ctx?.state === "suspended") {
-      void this.ctx.resume().catch(() => {});
-    }
+    if (this.ctx?.state === "suspended") void this.ctx.resume().catch(() => { });
     if (this.mediaEl.paused && this.mediaEl.readyState >= 1) {
-      void this.mediaEl.play().catch(() => {});
+      void this.mediaEl.play().catch(() => { });
     }
     if (this.mediaEl.readyState >= 2) {
       const drift = this.mediaEl.currentTime - seconds;
@@ -424,27 +474,49 @@ export class AudioEngine {
         try {
           this.mediaEl.currentTime = Math.max(0, seconds);
           this.mediaEl.playbackRate = 1.0;
-        } catch {
-          // Ignore seek error while buffering
-        }
+        } catch { }
       } else if (Math.abs(drift) > 0.025) {
         try {
           this.mediaEl.playbackRate = Math.max(0.92, Math.min(1.08, 1 - drift * 0.65));
-        } catch {}
+        } catch { }
       } else if (this.mediaEl.playbackRate !== 1.0) {
         try {
           this.mediaEl.playbackRate = 1.0;
-        } catch {}
+        } catch { }
       }
     }
   }
 
-  startYoutubeStreamFallback(ytUrl: string) {
-    const el = this.ensureMediaElement();
-    if (el && this.input) {
-      el.src = `/api/youtube-stream?url=${encodeURIComponent(ytUrl)}`;
-      this.mediaSource?.connect(this.input);
-      void el.play().catch(() => {});
+  async attachTabCaptureStreamId(streamId: string): Promise<boolean> {
+    await this.ensureContext();
+    if (!this.ctx || !this.input) return false;
+    this.stopTabAudio();
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          mandatory: {
+            chromeMediaSource: "tab",
+            chromeMediaSourceId: streamId,
+          },
+        } as any,
+        video: false,
+      });
+      const audioTracks = stream.getAudioTracks();
+      if (audioTracks.length === 0) return false;
+
+      const audioOnlyStream = new MediaStream(audioTracks);
+      audioTracks[0]?.addEventListener("ended", () => {
+        this.stopTabAudio();
+      });
+      this.tabStream = audioOnlyStream;
+      this.tabSource = this.ctx.createMediaStreamSource(audioOnlyStream);
+      this.tabSource.connect(this.input);
+      this.tabSource.connect(this.ctx.destination);
+      this.onTabAudioChange?.(true);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -454,7 +526,6 @@ export class AudioEngine {
 
     this.stopTabAudio();
 
-    // 1. If running as a Chrome Extension, use direct chrome.tabCapture (zero prompt, zero screen-share picker!)
     if (typeof chrome !== "undefined" && (chrome as any)?.tabCapture?.capture) {
       try {
         const stream = await new Promise<MediaStream | null>((resolve) => {
@@ -479,14 +550,29 @@ export class AudioEngine {
           this.tabStream = audioOnlyStream;
           this.tabSource = this.ctx.createMediaStreamSource(audioOnlyStream);
           this.tabSource.connect(this.input);
-          // Route back to speakers so user hears the tab sound
           this.tabSource.connect(this.ctx.destination);
           this.onTabAudioChange?.(true);
           return true;
         }
-      } catch (err) {
-        console.warn("Extension tabCapture fallback:", err);
-      }
+      } catch { }
+    }
+
+    if (typeof chrome !== "undefined" && (chrome as any)?.runtime?.sendMessage) {
+      try {
+        const res = await new Promise<{ ok?: boolean; streamId?: string } | null>((resolve) => {
+          (chrome as any).runtime.sendMessage(
+            { type: "AURA_REQUEST_TAB_CAPTURE" },
+            (reply: { ok?: boolean; streamId?: string } | undefined) => {
+              if ((chrome as any).runtime?.lastError) resolve(null);
+              else resolve(reply ?? null);
+            }
+          );
+        });
+        if (res?.ok && res.streamId) {
+          const attached = await this.attachTabCaptureStreamId(res.streamId);
+          if (attached) return true;
+        }
+      } catch { }
     }
 
     if (!navigator.mediaDevices?.getDisplayMedia) {
@@ -500,7 +586,7 @@ export class AudioEngine {
         noiseSuppression: false,
         autoGainControl: false,
       },
-      // @ts-expect-error Chromium-specific hint to preselect current tab
+      // @ts-expect-error Chromium hint to preselect current tab
       preferCurrentTab: true,
       selfBrowserSurface: "include",
       systemAudio: "include",
@@ -512,7 +598,7 @@ export class AudioEngine {
     if (audioTracks.length === 0) {
       stream.getTracks().forEach((t) => t.stop());
       throw new Error(
-        'No audio track shared. Make sure "Also share tab audio" is checked in the browser prompt.'
+        "No audio track was shared. Enable tab audio sharing in the browser prompt and try again."
       );
     }
 
@@ -531,9 +617,7 @@ export class AudioEngine {
   stopTabAudio() {
     try {
       this.tabSource?.disconnect();
-    } catch {
-      /* ignore */
-    }
+    } catch { }
     this.tabStream?.getTracks().forEach((t) => t.stop());
     this.tabStream = null;
     this.tabSource = null;
@@ -542,6 +626,7 @@ export class AudioEngine {
 
   async startDemo() {
     await this.ensureContext();
+    this.clearExternalFft();
     this.stopAllSources({ keepMaster: true });
     if (!this.ctx || !this.input) throw new Error("Audio is not available.");
     this.reconnectMaster();
@@ -596,16 +681,12 @@ export class AudioEngine {
   play() {
     this.wantPlaying = true;
     if (this.source === "file") {
-      if (this.ctx?.state === "suspended") {
-        void this.ctx.resume();
-      }
-      void this.mediaEl?.play().catch(() => {});
+      if (this.ctx?.state === "suspended") void this.ctx.resume();
+      void this.mediaEl?.play().catch(() => { });
     } else if (this.source === "youtube") {
-      if (this.ctx?.state === "suspended") {
-        void this.ctx.resume();
-      }
-      if (this.ytIframePlaying && this.mediaEl && this.mediaEl.readyState >= 2) {
-        void this.mediaEl.play().catch(() => {});
+      if (this.ctx?.state === "suspended") void this.ctx.resume();
+      if (!isExtensionEnv() && this.ytIframePlaying && this.mediaEl && this.mediaEl.readyState >= 2) {
+        void this.mediaEl.play().catch(() => { });
       }
     } else if (this.source === "demo" && this.ctx?.state === "suspended") {
       void this.ctx.resume();
@@ -635,6 +716,7 @@ export class AudioEngine {
     this.wantPlaying = false;
     this.ytIframePlaying = false;
     this.currentYtVideoId = null;
+    this.clearExternalFft();
     this.clearStreamFallbackTimer();
     this.stopAllSources({ keepMaster: false });
     this.source = "idle";
@@ -654,60 +736,119 @@ export class AudioEngine {
     volume = 0.8
   ) {
     this.clock = clock;
+
+    if (this.source === "idle") {
+      this.fillIdle(clock);
+      return;
+    }
+
     if (this.source === "demo" && isPlaying) {
       this.tickDemo();
     }
 
-    if (this.source === "idle" || !this.analyser) {
+    // YouTube source: strictly drive visuals from 100% REAL hardware FFT audio
+    // (tabCapture, in-frame yt-audio-tap.js on YouTube's <video>, or direct stream) — NEVER fake random beats!
+    if (this.source === "youtube") {
+      if (!isPlaying || volume <= 0.001) {
+        this.decayToZero(dt);
+        return;
+      }
+
+      // Priority 1: Local AnalyserNode from chrome.tabCapture / getDisplayMedia / local backend stream
+      if (this.analyser) {
+        this.analyser.getByteFrequencyData(this.freqBytes);
+        this.analyser.getByteTimeDomainData(this.timeBytes);
+        let rawSum = 0;
+        for (let k = 0; k < 64 && k < this.freqBytes.length; k++) rawSum += this.freqBytes[k];
+        if (rawSum >= 8) {
+          this.processRealFft(
+            this.freqBytes,
+            this.timeBytes,
+            this.logIndex0,
+            this.logIndex1,
+            dt,
+            sensitivity
+          );
+          return;
+        }
+      }
+
+      // Priority 2: Bit-exact real FFT streamed from YouTube's <video> via MV3 content script (yt-audio-tap.js)
+      const extFresh = performance.now() - this.lastExtFftMs < 350;
+      if (extFresh && this.extPlaying && this.extFreqBytes) {
+        this.processRealFft(
+          this.extFreqBytes,
+          this.extTimeBytes,
+          this.extLogIndex0,
+          this.extLogIndex1,
+          dt,
+          sensitivity
+        );
+        return;
+      }
+
+      // No live audio signal yet: stay calm and zeroed rather than inventing fake beats
+      this.decayToZero(dt);
+      return;
+    }
+
+    if (!this.analyser) {
       this.decayToZero(dt);
       return;
     }
 
     this.analyser.getByteFrequencyData(this.freqBytes);
     this.analyser.getByteTimeDomainData(this.timeBytes);
+    this.processRealFft(
+      this.freqBytes,
+      this.timeBytes,
+      this.logIndex0,
+      this.logIndex1,
+      dt,
+      sensitivity
+    );
+  }
 
-    // Check if hardware AnalyserNode has live signal (from local file, mic, demo, tab audio, or fallback stream)
-    let rawSignalSum = 0;
-    for (let k = 0; k < 64 && k < this.freqBytes.length; k++) {
-      rawSignalSum += this.freqBytes[k];
+  private processRealFft(
+    freq: Uint8Array,
+    time: Uint8Array | null,
+    idx0: Float32Array,
+    idx1: Float32Array,
+    dt: number,
+    sensitivity: number
+  ) {
+    const n = freq.length;
+    if (n === 0) {
+      this.decayToZero(dt);
+      return;
     }
 
-    if (this.source === "youtube") {
-      // Strictly require real hardware audio signal.
-      // NEVER generate fake random/synthetic mathematical beats!
-      if (!isPlaying || volume <= 0.001 || !this.ytIframePlaying || rawSignalSum < 16) {
-        this.decayToZero(dt);
-        return;
-      }
-    }
-
-    const n = this.freqBytes.length;
     let bass = 0;
     let mids = 0;
     let treble = 0;
     let energy = 0;
 
-    const attackSmooth = 1 - Math.exp(-dt * 42.0);
-    const releaseSmooth = 1 - Math.exp(-dt * 14.5);
+    const attackSmooth = 1 - Math.exp(-dt * 44.0);
+    const releaseSmooth = 1 - Math.exp(-dt * 15.0);
     const metaSmooth = 1 - Math.exp(-dt * 18.0);
     const peakFall = Math.exp(-dt * 2.0);
 
     for (let i = 0; i < BAND_COUNT; i++) {
-      const f0 = this.logIndex0[i];
-      const f1 = this.logIndex1[i];
+      const f0 = idx0[i];
+      const f1 = idx1[i];
       let avg = 0;
       if (f1 - f0 < 1.5) {
         const idx = Math.min(n - 1, Math.max(0, Math.floor(f0)));
         const nextIdx = Math.min(n - 1, idx + 1);
         const frac = f0 - idx;
-        avg = this.freqBytes[idx] * (1 - frac) + this.freqBytes[nextIdx] * frac;
+        avg = freq[idx] * (1 - frac) + freq[nextIdx] * frac;
       } else {
         const i0 = Math.max(0, Math.floor(f0));
         const i1 = Math.min(n, Math.max(i0 + 1, Math.ceil(f1)));
         let sum = 0;
         let count = 0;
         for (let j = i0; j < i1; j++) {
-          sum += this.freqBytes[j];
+          sum += freq[j];
           count++;
         }
         avg = sum / Math.max(1, count);
@@ -717,17 +858,16 @@ export class AudioEngine {
       const flux = Math.max(0, norm - this.prevRawBands[i]);
       this.prevRawBands[i] = norm * 0.65 + this.prevRawBands[i] * 0.35;
 
-      const curved = Math.pow(norm, 1.35);
-      const bassBoost = i < 10 ? 1.15 : i < 28 ? 1.06 : 1.0;
-      const shaped = Math.min(
-        1,
-        (curved * 0.92 + flux * 1.35) * sensitivity * bassBoost
-      );
+      const curved = Math.pow(norm, 1.24);
+      // Pink-noise psychoacoustic tilt so cymbals/vocals balance naturally with bass
+      const tilt = i < 10 ? 1.08 : 1.0 + 0.42 * (i / BAND_COUNT);
+      const shaped = Math.min(1, (curved * 0.92 + flux * 1.45) * sensitivity * tilt);
 
       const rate = shaped > this.bands[i] ? attackSmooth : releaseSmooth;
       this.bands[i] += (shaped - this.bands[i]) * rate;
       if (this.bands[i] > this.peaks[i]) this.peaks[i] = this.bands[i];
       else this.peaks[i] *= peakFall;
+
       energy += this.bands[i];
       if (i < 12) bass += this.bands[i];
       else if (i < 52) mids += this.bands[i];
@@ -739,139 +879,24 @@ export class AudioEngine {
     this.treble += (treble / Math.max(1, BAND_COUNT - 52) - this.treble) * metaSmooth;
     this.rms += (energy / BAND_COUNT - this.rms) * metaSmooth;
 
-    const step = Math.max(1, Math.floor(this.timeBytes.length / WAVE_COUNT));
     const waveSmooth = 1 - Math.exp(-dt * 24);
-    for (let i = 0; i < WAVE_COUNT; i++) {
-      const centered = (this.timeBytes[i * step] - 128) / 128;
-      const amplified = Math.tanh(centered * 2.4 * sensitivity) * 0.5 + 0.5;
-      this.waveform[i] += (amplified - this.waveform[i]) * waveSmooth;
-    }
-  }
-
-  private fillYouTubeReactive(
-    dt: number,
-    sensitivity: number,
-    t: number,
-    volume: number = 0.8
-  ) {
-    const bps = this.ytBpm / 60;
-    const beatPos = t * bps;
-    const beatFrac = beatPos - Math.floor(beatPos);
-    const barBeat = Math.floor(beatPos) % 4;
-    const phrase = 0.85 + 0.15 * Math.sin(t * 0.25 + (this.ytTrackHash % 11));
-
-    // Dynamic Kick punch (heavy on beats 0 and 2, ghost on offbeat)
-    const isKick = barBeat === 0 || barBeat === 2;
-    const kickCurve = Math.max(0, 1 - beatFrac * 3.8);
-    const kick = Math.pow(kickCurve, 2.4) * (isKick ? 1.05 : 0.55) * phrase;
-
-    // Snare snap on beats 1 and 3 (the backbeat)
-    const isSnare = barBeat === 1 || barBeat === 3;
-    const snareCurve = Math.max(0, 1 - beatFrac * 3.4);
-    const snare = Math.pow(snareCurve, 2.2) * (isSnare ? 1.0 : 0.25) * phrase;
-
-    // Crisp hi-hat 16th groove
-    const hatFrac = (beatPos * 4) % 1;
-    const hat =
-      Math.pow(Math.max(0, 1 - hatFrac * 3.0), 2.0) *
-      (0.4 + 0.4 * Math.sin(beatPos * Math.PI));
-
-    // Fast snappy attack and elastic bouncy release like hardware AnalyserNode
-    const attackSmooth = 1 - Math.exp(-dt * 45.0);
-    const releaseSmooth = 1 - Math.exp(-dt * 15.0);
-    const peakFall = Math.exp(-dt * 2.0);
-
-    const chordStep = Math.floor(beatPos / 4) % 8;
-    const vol = Math.max(0.1, Math.min(1.0, volume));
-
-    let bassSum = 0;
-    let midsSum = 0;
-    let trebleSum = 0;
-    let energySum = 0;
-
-    for (let i = 0; i < BAND_COUNT; i++) {
-      const u = i / BAND_COUNT;
-      let target = 0;
-
-      if (i < 16) {
-        // --- 1. SUB-BASS & BASS (Bands 0 - 15) ---
-        // Sloped naturally: lowest sub frequencies (40-100Hz) hit tall and heavy
-        const bassSlope = Math.pow(1 - u / 0.18, 0.7);
-        const subRumble = 0.08 * Math.sin(t * 24.0 + i * 0.3);
-        const bassGroove = 0.12 * Math.sin(t * bps * Math.PI - i * 0.4);
-        const bassHit = (kick * 0.95 + 0.08 + subRumble + bassGroove) * bassSlope;
-        // Natural frequency harmonics jitter between adjacent bass bars
-        const harmonic = 0.88 + 0.24 * Math.sin(i * 1.9 + beatPos * 1.5);
-        target = bassHit * harmonic;
-      } else if (i < 56) {
-        // --- 2. MIDS & VOCALS / INSTRUMENTS (Bands 16 - 55) ---
-        // Rich, dynamic harmonic intervals that jump independently across frequencies
-        const mIdx = i - 16;
-        const noteHarmonic1 = Math.abs(Math.sin(beatPos * 2.0 + mIdx * 0.35 + chordStep));
-        const noteHarmonic2 = Math.abs(Math.cos(beatPos * 3.0 - mIdx * 0.48));
-        const chordResonance = 0.25 * noteHarmonic1 + 0.22 * noteHarmonic2;
-        const snareBody = Math.exp(-Math.pow((i - 28) / 9.0, 2)) * snare * 0.75;
-        const vocalPresence =
-          (0.2 + 0.3 * Math.sin(t * 2.2 + mIdx * 0.25)) *
-          (0.6 + 0.4 * Math.sin(beatPos * 0.5));
-        const midBase = 0.08 + chordResonance + snareBody + vocalPresence * 0.5;
-        // Individual band character so bars dance with distinct peaks
-        const barVariance = 0.75 + 0.5 * Math.sin(i * 7.7 + t * 4.2);
-        target = midBase * barVariance * phrase;
-      } else {
-        // --- 3. TREBLE & BRILLIANCE (Bands 56 - 95) ---
-        // Shimmering air, fast transient spikes, hi-hat ticks, cymbal sizzle
-        const tIdx = i - 56;
-        const airCurve = Math.pow((u - 0.55) / 0.45, 0.65);
-        const sparkle =
-          0.25 * Math.abs(Math.sin(t * 18.0 + tIdx * 1.1)) +
-          0.2 * Math.abs(Math.cos(t * 28.0 - tIdx * 0.8));
-        const hatSnap = hat * (0.6 + 0.4 * Math.sin(tIdx * 0.8));
-        const snareAir = snare * 0.45 * Math.sin(tIdx * 0.5);
-        const trebleBase = (hatSnap + snareAir + sparkle * 0.4) * airCurve;
-        const trebleVariance = 0.7 + 0.6 * Math.abs(Math.sin(i * 11.3 + t * 6.5));
-        target = (trebleBase * trebleVariance + 0.03) * phrase;
+    if (time && time.length > 0) {
+      const step = Math.max(1, Math.floor(time.length / WAVE_COUNT));
+      for (let i = 0; i < WAVE_COUNT; i++) {
+        const idx = Math.min(time.length - 1, i * step);
+        const centered = (time[idx] - 128) / 128;
+        const amplified = Math.tanh(centered * 2.4 * sensitivity) * 0.5 + 0.5;
+        this.waveform[i] += (amplified - this.waveform[i]) * waveSmooth;
       }
-
-      // Apply sensitivity and volume
-      target = Math.min(
-        0.96,
-        Math.max(0.02, target * (1.15 * Math.max(0.6, sensitivity)) * vol)
-      );
-
-      const rate = target > this.bands[i] ? attackSmooth : releaseSmooth;
-      this.bands[i] += (target - this.bands[i]) * rate;
-
-      if (this.bands[i] > this.peaks[i]) {
-        this.peaks[i] = this.bands[i];
-      } else {
-        this.peaks[i] *= peakFall;
+    } else {
+      for (let i = 0; i < WAVE_COUNT; i++) {
+        this.waveform[i] += (0.5 - this.waveform[i]) * waveSmooth;
       }
-
-      energySum += this.bands[i];
-      if (i < 16) bassSum += this.bands[i];
-      else if (i < 56) midsSum += this.bands[i];
-      else trebleSum += this.bands[i];
-    }
-
-    const metaSmooth = 1 - Math.exp(-dt * 15.0);
-    this.bass += (bassSum / 16 - this.bass) * metaSmooth;
-    this.mids += (midsSum / 40 - this.mids) * metaSmooth;
-    this.treble += (trebleSum / Math.max(1, BAND_COUNT - 56) - this.treble) * metaSmooth;
-    this.rms += (energySum / BAND_COUNT - this.rms) * metaSmooth;
-
-    const waveSmooth = 1 - Math.exp(-dt * 26.0);
-    for (let i = 0; i < WAVE_COUNT; i++) {
-      const u = i / WAVE_COUNT;
-      const lowWave = Math.sin(u * Math.PI * 6 - t * 9.5) * this.bass * 0.55;
-      const midWave = Math.sin(u * Math.PI * 14 + t * 15.0) * this.mids * 0.38;
-      const highWave = Math.sin(u * Math.PI * 32 - t * 28.0) * this.treble * 0.2;
-      this.waveform[i] +=
-        (0.5 + (lowWave + midWave + highWave) * vol - this.waveform[i]) * waveSmooth;
     }
   }
 
   destroy() {
+    this.clearExternalFft();
     this.stopAllSources({ keepMaster: false });
     if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
     this.objectUrl = null;
@@ -884,31 +909,26 @@ export class AudioEngine {
     for (let i = 0; i < BAND_COUNT; i++) {
       const u = i / BAND_COUNT;
       const v =
-        0.16 +
-        0.14 * Math.sin(clock * 0.55 + u * Math.PI * 4) +
-        0.08 * Math.sin(clock * 1.05 + u * Math.PI * 11) +
-        0.06 * Math.sin(clock * 0.22 + u * 5.2);
-      const next = Math.max(0.03, v) * 0.5;
-      this.bands[i] += (next - this.bands[i]) * 0.08;
+        0.11 +
+        0.09 * Math.sin(clock * 0.45 + u * Math.PI * 4) +
+        0.05 * Math.sin(clock * 0.85 + u * Math.PI * 10) +
+        0.04 * Math.sin(clock * 0.2 + u * 4.8);
+      const next = Math.max(0.02, v) * 0.45;
+      this.bands[i] += (next - this.bands[i]) * 0.06;
       if (this.bands[i] > this.peaks[i]) this.peaks[i] = this.bands[i];
       else this.peaks[i] *= 0.985;
     }
-    this.bass = 0.18 + 0.06 * Math.sin(clock * 0.8);
-    this.mids = 0.15 + 0.05 * Math.sin(clock * 0.5 + 1);
-    this.treble = 0.1 + 0.04 * Math.sin(clock * 1.3);
-    this.rms = 0.14 + 0.04 * Math.sin(clock * 0.4);
+    this.bass = 0.12 + 0.04 * Math.sin(clock * 0.7);
+    this.mids = 0.1 + 0.03 * Math.sin(clock * 0.45 + 1);
+    this.treble = 0.07 + 0.03 * Math.sin(clock * 1.1);
+    this.rms = 0.1 + 0.03 * Math.sin(clock * 0.35);
     for (let i = 0; i < WAVE_COUNT; i++) {
       const u = i / WAVE_COUNT;
       this.waveform[i] =
         0.5 +
-        0.1 * Math.sin(clock * 1.4 + u * Math.PI * 6) +
-        0.04 * Math.sin(clock * 2.6 + u * Math.PI * 18);
+        0.07 * Math.sin(clock * 1.1 + u * Math.PI * 5) +
+        0.03 * Math.sin(clock * 2.0 + u * Math.PI * 14);
     }
-  }
-
-  private decayPeaks(dt: number) {
-    const peakFall = Math.exp(-dt * 0.9);
-    for (let i = 0; i < BAND_COUNT; i++) this.peaks[i] *= peakFall;
   }
 
   private decayToZero(dt: number) {
@@ -988,14 +1008,10 @@ export class AudioEngine {
     this.mediaEl?.pause();
     try {
       this.mediaSource?.disconnect();
-    } catch {
-      /* already disconnected */
-    }
+    } catch { }
     try {
       this.micSource?.disconnect();
-    } catch {
-      /* already disconnected */
-    }
+    } catch { }
     this.micStream?.getTracks().forEach((t) => t.stop());
     this.micStream = null;
     this.micSource = null;
@@ -1008,17 +1024,13 @@ export class AudioEngine {
     for (const voice of this.demoVoices) {
       try {
         voice.stop(when + 0.02);
-      } catch {
-        /* already stopped */
-      }
+      } catch { }
     }
     this.demoVoices = [];
     if (!keepMaster) {
       try {
         this.master?.disconnect();
-      } catch {
-        /* already disconnected */
-      }
+      } catch { }
     } else {
       this.reconnectMaster();
     }
@@ -1028,33 +1040,35 @@ export class AudioEngine {
     if (!this.analyser || !this.master || !this.ctx) return;
     try {
       this.master.disconnect();
-    } catch {
-      /* ok */
-    }
+    } catch { }
     this.analyser.connect(this.master);
     this.master.connect(this.ctx.destination);
   }
 
-  private buildLogMap() {
-    if (!this.ctx || !this.analyser) return;
-    const nyquist = this.ctx.sampleRate / 2;
-    const bins = this.analyser.frequencyBinCount;
+  private buildLogMapInto(
+    sampleRate: number,
+    bins: number,
+    out0: Float32Array,
+    out1: Float32Array
+  ) {
+    const nyquist = Math.max(1000, sampleRate / 2);
     for (let i = 0; i < BAND_COUNT; i++) {
       const t0 = i / BAND_COUNT;
       const t1 = (i + 1) / BAND_COUNT;
       const f0 = MIN_HZ * Math.pow(MAX_HZ / MIN_HZ, t0);
       const f1 = MIN_HZ * Math.pow(MAX_HZ / MIN_HZ, t1);
-      this.logIndex0[i] = Math.max(1, (f0 / nyquist) * bins);
-      this.logIndex1[i] = Math.min(bins, (f1 / nyquist) * bins);
+      out0[i] = Math.max(1, (f0 / nyquist) * bins);
+      out1[i] = Math.min(bins, (f1 / nyquist) * bins);
     }
   }
 
   private bindVisibility() {
     const resume = () => {
       if (this.ctx && this.ctx.state === "suspended" && this.source !== "idle") {
-        void this.ctx.resume().catch(() => {});
+        void this.ctx.resume().catch(() => { });
       }
       if (
+        !isExtensionEnv() &&
         this.source === "youtube" &&
         this.wantPlaying &&
         this.mediaEl &&
@@ -1062,7 +1076,7 @@ export class AudioEngine {
         this.mediaEl.src &&
         !this.ytStreamFailed
       ) {
-        void this.mediaEl.play().catch(() => {});
+        void this.mediaEl.play().catch(() => { });
       }
     };
     document.addEventListener("visibilitychange", resume);

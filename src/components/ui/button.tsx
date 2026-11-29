@@ -4,27 +4,28 @@ import { Slot } from "@radix-ui/react-slot";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium select-none outline-none disabled:pointer-events-none disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-bg transition-[background-color,color,box-shadow,opacity,transform] duration-quick ease-out active:not-disabled:scale-[0.96]",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium select-none disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
   {
     variants: {
       variant: {
-        primary: "bg-accent text-accent-fg hover:bg-fg",
-        quiet: "bg-bg-subtle text-fg shadow-panel hover:bg-fg/10",
-        ghost: "bg-transparent text-fg hover:bg-fg/10",
-        danger: "bg-danger/15 text-danger hover:bg-danger/25",
+        primary: "btn-primary",
+        quiet: "btn-machined",
+        ghost: "btn-quiet",
+        danger:
+          "rounded-pill border border-error bg-error-well text-error px-4 min-h-9 transition-colors duration-200 hover:bg-paper-3 active:translate-y-px",
       },
       size: {
-        md: "h-11 rounded-lg px-4 text-sm",
-        sm: "h-9 rounded-md px-3 text-sm",
-        icon: "size-11 rounded-lg",
-        "icon-sm": "size-9 rounded-md",
+        md: "min-h-10 px-4 text-sm",
+        sm: "min-h-9 px-3 text-sm",
+        icon: "size-9 p-0 icon-hit",
+        "icon-sm": "size-9 p-0 icon-hit",
       },
     },
     defaultVariants: {
       variant: "quiet",
       size: "md",
     },
-  },
+  }
 );
 
 export type ButtonProps = React.ComponentProps<"button"> &
@@ -32,11 +33,11 @@ export type ButtonProps = React.ComponentProps<"button"> &
     asChild?: boolean;
   };
 
-function Button({ className, variant, size, asChild, ...props }: ButtonProps) {
+function Button({ className, variant, size, asChild, type = "button", ...props }: ButtonProps) {
   const Comp = asChild ? Slot : "button";
   return (
     <Comp
-      data-slot="button"
+      type={asChild ? undefined : type}
       className={cn(buttonVariants({ variant, size }), className)}
       {...props}
     />

@@ -1,9 +1,7 @@
-import { useState } from "react";
-import { AudioLines, Loader2, Mic, Upload, X, Youtube } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AudioLines, Link2, Mic, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useAuraStore } from "@/lib/visualizer/store";
-import { themeById } from "@/lib/visualizer/themes";
-import { prewarmYouTubeStream } from "@/lib/youtube";
+import { inspectYouTubeInput, prewarmYouTubeStream } from "@/lib/youtube";
 
 export function SearchModal({
   isOpen,
@@ -20,173 +18,213 @@ export function SearchModal({
   onMic?: () => void;
   onDemo?: () => void;
 }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState("");
   const [linkMode, setLinkMode] = useState<"auto" | "single" | "playlist">("auto");
-  const [loading, setLoading] = useState(false);
-  const themeId = useAuraStore((s) => s.themeId);
-  const activeTheme = themeById(themeId);
+  const [localError, setLocalError] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (isOpen) {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+      requestAnimationFrame(() => inputRef.current?.focus());
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [isOpen]);
+
+  const inspection = inspectYouTubeInput(url);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!url.trim()) return;
     const submitted = url.trim();
-    setLoading(true);
+    if (!submitted) {
+      setLocalError("Paste a YouTube video or playlist link to launch.");
+      inputRef.current?.focus();
+      return;
+    }
+    if (!inspection.valid) {
+      setLocalError("That link does not look like a YouTube video or playlist URL.");
+      inputRef.current?.focus();
+      return;
+    }
+    setLocalError(null);
     setUrl("");
-    setLoading(false);
     onClose();
     onPlay(submitted, linkMode);
   };
 
+  let helperText = "Supports single videos, YouTube Music links, and full playlists.";
+  if (localError) {
+    helperText = localError;
+  } else if (inspection.kind === "single") {
+    helperText = "Single track detected.";
+  } else if (inspection.kind === "playlist") {
+    helperText = "Playlist detected. Full queue will load.";
+  } else if (inspection.kind === "video-in-playlist") {
+    helperText =
+      linkMode === "single"
+        ? "Playing only this single track."
+        : "Loading the full playlist starting at this track.";
+  }
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-md" onClick={onClose} />
-
-      {/* Modal Container */}
-      <div className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-white/15 bg-bg-elevated/95 shadow-[0_0_80px_rgba(0,0,0,0.85)] backdrop-blur-2xl transition-all">
-        <div
-          className="pointer-events-none absolute -inset-px rounded-3xl opacity-30"
-          style={{
-            background: `radial-gradient(circle at top, ${activeTheme.accentHex}33, transparent 70%)`,
-          }}
-        />
-
-        <div className="relative flex items-center justify-between border-b border-white/[0.08] px-6 py-4 bg-white/[0.02]">
-          <div className="flex items-center gap-3">
-            <div
-              className="flex size-9 items-center justify-center rounded-xl bg-white/5 shadow-inner"
-              style={{ color: activeTheme.accentHex }}
-            >
-              <Youtube className="size-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold tracking-wide text-fg">Switch Audio Source</h2>
-              <p className="text-[11px] text-muted">Play directly from your browser</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full p-2 text-muted transition-colors hover:bg-white/10 hover:text-fg"
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="aura-source-dialog-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) {
+          onClose();
+        }
+      }}
+      className="studio-dialog"
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between gap-4 border-b border-rule px-6 py-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <span
+            className="flex size-9 shrink-0 items-center justify-center rounded-part border border-rule bg-well text-accent"
+            aria-hidden="true"
           >
-            <X className="size-5" />
+            <Link2 className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="aura-source-dialog-title" className="font-display text-title font-medium text-ink">
+              Switch audio source
+            </h2>
+            <p className="text-sm text-muted">Load a YouTube track, playlist, or local source</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close source dialog"
+          className="btn-quiet icon-hit size-9 p-0"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Form */}
+      <form onSubmit={handleSubmit} className="flex flex-col gap-5 p-6" noValidate>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="aura-modal-yt-url" className="text-sm font-medium text-ink-2">
+            YouTube video, music, or playlist URL
+          </label>
+          <input
+            ref={inputRef}
+            id="aura-modal-yt-url"
+            name="modalYoutubeUrl"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://youtube.com/watch?v=… or playlist URL"
+            value={url}
+            aria-invalid={Boolean(localError)}
+            aria-describedby="aura-modal-yt-help"
+            onChange={(e) => {
+              const val = e.target.value;
+              setUrl(val);
+              if (localError) setLocalError(null);
+              prewarmYouTubeStream(val);
+            }}
+            className="studio-input"
+          />
+          <p
+            id="aura-modal-yt-help"
+            role={localError ? "alert" : "status"}
+            aria-live="polite"
+            className={cn(
+              "min-h-[1lh] text-sm",
+              localError ? "text-error" : "text-muted"
+            )}
+          >
+            {helperText}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div role="radiogroup" aria-label="Playback mode" className="seg-rail">
+            {(
+              [
+                { id: "auto", label: "Auto" },
+                { id: "single", label: "Single" },
+                { id: "playlist", label: "Playlist" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={linkMode === opt.id}
+                onClick={() => setLinkMode(opt.id)}
+                className="seg-item"
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <button type="submit" disabled={!url.trim()} className="btn-primary">
+            Play now
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="relative p-6">
-          <label className="mb-2 block text-xs font-medium text-muted">
-            YouTube Video, Music, or Playlist URL
-          </label>
-          <div className="group relative flex items-center">
-            <Youtube
-              className="absolute left-4 z-10 size-5 text-muted transition-colors"
-              style={{ color: url ? activeTheme.accentHex : undefined }}
-            />
-            <input
-              type="text"
-              autoFocus
-              placeholder="https://youtube.com/watch?v=... or playlist link"
-              className="relative w-full rounded-2xl border border-white/15 bg-black/50 py-3.5 pl-12 pr-4 text-sm text-fg placeholder:text-muted/50 backdrop-blur-sm transition-all focus:border-white/35 focus:bg-black/70 focus:outline-none"
-              value={url}
-              onChange={(e) => {
-                const val = e.target.value;
-                setUrl(val);
-                prewarmYouTubeStream(val);
-              }}
-              disabled={loading}
-            />
+        {/* Local Sources */}
+        <div className="border-t border-rule pt-5">
+          <p className="mb-3 text-sm font-medium text-muted">Other input sources</p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {onUpload && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onUpload();
+                }}
+                className="btn-machined w-full"
+              >
+                <Upload className="size-4 text-accent" aria-hidden="true" />
+                <span>Local file</span>
+              </button>
+            )}
+            {onMic && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onMic();
+                }}
+                className="btn-machined w-full"
+              >
+                <Mic className="size-4 text-accent" aria-hidden="true" />
+                <span>Microphone</span>
+              </button>
+            )}
+            {onDemo && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onDemo();
+                }}
+                className="btn-machined w-full"
+              >
+                <AudioLines className="size-4 text-accent" aria-hidden="true" />
+                <span>Synth pulse</span>
+              </button>
+            )}
           </div>
-
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/40 p-1">
-              {(
-                [
-                  { id: "auto", label: "Auto" },
-                  { id: "single", label: "Single" },
-                  { id: "playlist", label: "Playlist" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setLinkMode(opt.id)}
-                  className={cn(
-                    "rounded-lg px-3 py-1 text-xs font-medium transition-all",
-                    linkMode === opt.id
-                      ? "bg-white/15 text-white"
-                      : "text-muted hover:text-fg"
-                  )}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="submit"
-              disabled={!url.trim() || loading}
-              className="relative flex items-center justify-center gap-2 rounded-2xl px-6 py-2.5 text-xs font-bold text-black transition-all hover:scale-105 active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
-              style={{
-                backgroundColor: activeTheme.accentHex,
-                boxShadow: `0 0 20px rgba(${activeTheme.glow.join(",")}, 0.35)`,
-              }}
-            >
-              {loading ? <Loader2 className="size-4 animate-spin" /> : null}
-              Play in Browser
-            </button>
-          </div>
-
-          {/* Quick switch to Local File / Mic / Synth */}
-          <div className="mt-6 border-t border-white/10 pt-5">
-            <p className="mb-3 text-[11px] font-mono uppercase tracking-wider text-muted/70">
-              Or switch to another local source
-            </p>
-            <div className="grid grid-cols-3 gap-2.5">
-              {onUpload && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onUpload();
-                  }}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-xs font-medium text-fg/85 transition-colors hover:bg-white/[0.08] hover:text-white"
-                >
-                  <Upload className="size-4" style={{ color: activeTheme.accentHex }} />
-                  <span>Local File</span>
-                </button>
-              )}
-              {onMic && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onMic();
-                  }}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-xs font-medium text-fg/85 transition-colors hover:bg-white/[0.08] hover:text-white"
-                >
-                  <Mic className="size-4" style={{ color: activeTheme.accentHex }} />
-                  <span>Microphone</span>
-                </button>
-              )}
-              {onDemo && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onDemo();
-                  }}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-xs font-medium text-fg/85 transition-colors hover:bg-white/[0.08] hover:text-white"
-                >
-                  <AudioLines className="size-4" style={{ color: activeTheme.accentHex }} />
-                  <span>Synth Demo</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </form>
-      </div>
-    </div>
+        </div>
+      </form>
+    </dialog>
   );
 }

@@ -11,6 +11,8 @@ export type PlaylistItem = {
   duration: number;
 };
 
+export type RepeatMode = "off" | "all" | "one";
+
 export type AuraState = {
   source: VizSource;
   playing: boolean;
@@ -25,11 +27,15 @@ export type AuraState = {
   artist: string | null;
   error: string | null;
   busy: boolean;
+  playlistLoading: boolean;
+  playlistTitle: string | null;
   uiPinned: boolean;
   fullscreen: boolean;
   panel: "none" | "more";
   queue: PlaylistItem[];
   queueIndex: number;
+  shuffle: boolean;
+  repeat: RepeatMode;
   ytMode: "music" | "video" | null;
   ytUrl: string | null;
   ytPlaylistId: string | null;
@@ -39,6 +45,10 @@ export type AuraState = {
   setQueue: (queue: PlaylistItem[]) => void;
   setQueueIndex: (index: number) => void;
   enqueue: (item: PlaylistItem) => void;
+  setPlaylistLoading: (loading: boolean) => void;
+  setPlaylistTitle: (title: string | null) => void;
+  toggleShuffle: () => void;
+  cycleRepeat: () => void;
   setSource: (source: VizSource) => void;
   setYtState: (mode: "music" | "video" | null, url: string | null) => void;
   setYtPlaylistId: (playlistId: string | null) => void;
@@ -65,13 +75,15 @@ export type AuraState = {
   resetPlayback: () => void;
 };
 
+const VALID_THEMES = new Set<string>(["amber", "tide", "ember", "frost", "moss", "noir"]);
+
 export const useAuraStore = create<AuraState>()(
   persist(
     (set) => ({
       source: "idle",
       playing: false,
       mode: "spectrum",
-      themeId: "tide",
+      themeId: "amber",
       sensitivity: 1.2,
       volume: 0.78,
       fileName: "",
@@ -81,20 +93,31 @@ export const useAuraStore = create<AuraState>()(
       artist: null,
       error: null,
       busy: false,
+      playlistLoading: false,
+      playlistTitle: null,
       uiPinned: false,
       fullscreen: false,
       panel: "none",
       queue: [],
       queueIndex: 0,
+      shuffle: false,
+      repeat: "all",
       ytMode: null,
       ytUrl: null,
       ytPlaylistId: null,
       tabAudioActive: false,
       realAudioActive: false,
-      splitRatio: 48,
+      splitRatio: 46,
       setQueue: (queue) => set({ queue }),
       setQueueIndex: (queueIndex) => set({ queueIndex }),
       enqueue: (item) => set((s) => ({ queue: [...s.queue, item] })),
+      setPlaylistLoading: (playlistLoading) => set({ playlistLoading }),
+      setPlaylistTitle: (playlistTitle) => set({ playlistTitle }),
+      toggleShuffle: () => set((s) => ({ shuffle: !s.shuffle })),
+      cycleRepeat: () =>
+        set((s) => ({
+          repeat: s.repeat === "all" ? "one" : s.repeat === "one" ? "off" : "all",
+        })),
       setSource: (source) => set({ source, error: null }),
       setYtState: (ytMode, ytUrl) => set({ ytMode, ytUrl }),
       setYtPlaylistId: (ytPlaylistId) => set({ ytPlaylistId }),
@@ -114,10 +137,13 @@ export const useAuraStore = create<AuraState>()(
       setPanel: (panel) => set({ panel }),
       setTabAudioActive: (tabAudioActive) => set({ tabAudioActive }),
       setSplitRatio: (splitRatio) =>
-        set({ splitRatio: Math.max(25, Math.min(75, splitRatio)) }),
+        set({ splitRatio: Math.max(28, Math.min(72, splitRatio)) }),
       resetPlayback: () =>
         set({
           playing: false,
+          busy: false,
+          playlistLoading: false,
+          playlistTitle: null,
           fileName: "",
           duration: 0,
           currentTime: 0,
@@ -132,18 +158,29 @@ export const useAuraStore = create<AuraState>()(
     }),
     {
       name: "aura-viz",
-      version: 5,
-      migrate: (persistedState: any) => ({
-        ...(persistedState as AuraState),
-        queue: [],
-        queueIndex: 0,
-      }),
+      version: 6,
+      migrate: (persistedState: unknown) => {
+        const raw = (persistedState || {}) as Partial<AuraState>;
+        const safeTheme: ThemeId =
+          raw.themeId && VALID_THEMES.has(raw.themeId) ? raw.themeId : "amber";
+        return {
+          mode: raw.mode ?? "spectrum",
+          themeId: safeTheme,
+          sensitivity: raw.sensitivity ?? 1.2,
+          volume: raw.volume ?? 0.78,
+          splitRatio: raw.splitRatio ?? 46,
+          shuffle: raw.shuffle ?? false,
+          repeat: raw.repeat ?? "all",
+        };
+      },
       partialize: (s) => ({
         mode: s.mode,
         themeId: s.themeId,
         sensitivity: s.sensitivity,
         volume: s.volume,
         splitRatio: s.splitRatio,
+        shuffle: s.shuffle,
+        repeat: s.repeat,
       }),
     }
   )

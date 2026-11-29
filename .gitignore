@@ -8,3 +8,4 @@ aura-extension.zip
 .firebase/
 .vercel/output/
 firebase-debug.log*
+.hallmark/
